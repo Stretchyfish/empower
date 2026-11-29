@@ -1,11 +1,9 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 
-use empower_engine::{assets::{AssetId, AssetMeta}, node_graph::{Node, NodeGraphKey}, project::ProjectState};
+use empower_engine::{assets::{AssetId, AssetKind, AssetMeta}, node_graph::{Node, NodeGraphKey, node::{NodeKind, SettingsKind}}};
+use rfd::FileDialog;
 
 use crate::docking_space::viewport::graph_viewport::{GraphViewportAction, area_select::AreaSelect};
-
-mod editable_node_state;
-pub use editable_node_state::EditableNodeState;
 
 const NODE_BODY_COLOR: egui::Color32 = egui::Color32::from_rgb(63, 63, 63);
 
@@ -17,32 +15,19 @@ const NODE_BODY_BUTTON_AREA_OVERLAP: f32 = 12.0;
 const NODE_EDIT_GAP: f32 = 10.0;
 const NODE_EDIT_AND_LABEL_BUFFER: f32 = 20.0;
 
-pub enum NodeSyncResponse
-{
-    Nothing,
-    NodesStructureChanged,
-}
-
 pub fn show(
             ui: &mut egui::Ui, 
             node_key: &NodeGraphKey,
-            node: &Node,
-            viewport_graph_id: &AssetId,
+            current_graph_id: &AssetId,
+            node: &mut Node,
             graph_viewport_title: &String, 
             graph_viewport_actions: &mut VecDeque<GraphViewportAction>,
             area_select: &mut Option<AreaSelect>,
             node_size: &egui::Vec2,
-            cached_editable_node_state: &mut HashMap<NodeGraphKey, EditableNodeState>, // @TODO, maybe handle selection of editable node state earlier?
-            meta: &HashMap<AssetId, AssetMeta>,
-            project_state: &ProjectState,
+            asset_meta: &HashMap<AssetId, AssetMeta>,
             developer_mode: &bool,
         ) -> f32
 {
-    if !cached_editable_node_state.contains_key(node_key)
-    {
-        cached_editable_node_state.insert(*node_key, EditableNodeState::from(&node.kind) );
-    }
-    
     let node_rect = egui::Rect::from_min_size(node.position, *node_size);
 
     if area_select.is_some()
@@ -157,18 +142,182 @@ pub fn show(
         egui::StrokeKind::Inside,
     );
 
-    let editable_node_state = cached_editable_node_state.get_mut(node_key).unwrap();
+    let settings_rect = egui::Rect::from_min_max(egui::pos2(node_rect.min.x, title_box_rect.max.y), node_rect.max);
+    let settings_height = show_settings(ui, node_key, current_graph_id, node.kind.as_mut(), graph_viewport_title, graph_viewport_actions, settings_rect, asset_meta);
 
-    // let mut vertical_offset = title_box_rect.size().y + NODE_EDIT_GAP;
-    // let edit_position = egui::pos2(title_box_rect.min.x, title_box_rect.min.y + vertical_offset);
-    let edit_position = egui::pos2(title_box_rect.min.x, title_box_rect.max.y + NODE_EDIT_GAP);
+    title_box_rect.size().y + settings_height
+}
 
-    let show_editable_state_result = editable_node_state.show(ui, edit_position, viewport_graph_id, meta, graph_viewport_actions, node_key, graph_viewport_title, project_state );
-
-    if show_editable_state_result.changed
+fn show_settings(
+    ui: &mut egui::Ui,
+    node_key: &NodeGraphKey,
+    current_graph_id: &AssetId,
+    node_kind: &mut dyn NodeKind,
+    graph_viewport_title: &String,
+    graph_viewport_actions: &mut VecDeque<GraphViewportAction>,
+    settings_rect: egui::Rect,
+    asset_meta: &HashMap<AssetId, AssetMeta>,
+) -> f32
+{
+    let mut settings_height = NODE_EDIT_GAP;
+    for (setting_index, setting) in node_kind.settings().into_iter().enumerate()
     {
-        graph_viewport_actions.push_back( GraphViewportAction::NodeEditWasChanged { node_key: *node_key } );
+        let row_height = setting.height();
+        let row_position = egui::pos2(settings_rect.min.x + NODE_EDIT_AND_LABEL_BUFFER, settings_rect.min.y + settings_height);
+        let changed = show_setting(ui, setting, row_position, settings_rect.width(), row_height, graph_viewport_title, node_key, current_graph_id, setting_index, graph_viewport_actions, asset_meta);
+
+        if changed
+        {
+            graph_viewport_actions.push_back(GraphViewportAction::NodeSettingsChanged { node_key: *node_key });
+        }
+
+        settings_height += row_height;
     }
 
-    title_box_rect.size().y + show_editable_state_result.size.y
+    settings_height
+}
+
+fn show_setting(
+    ui: &mut egui::Ui,
+    setting: SettingsKind<'_>,
+    row_position: egui::Pos2,
+    node_width: f32,
+    row_height: f32,
+    graph_viewport_title: &String,
+    node_key: &NodeGraphKey,
+    current_graph_id: &AssetId,
+    setting_index: usize,
+    graph_viewport_actions: &mut VecDeque<GraphViewportAction>,
+    asset_meta: &HashMap<AssetId, AssetMeta>,
+) -> bool
+{
+    match setting
+    {
+        SettingsKind::Text { label, value } =>
+        {
+            let mut row_ui = setting_row(ui, row_position, node_width - NODE_EDIT_AND_LABEL_BUFFER * 2.0, row_height, egui::Align::Center);
+            row_ui.label(egui::RichText::new(label).size(30.0));
+            let width = row_ui.available_width();
+            row_ui.add_sized([width, 40.0], egui::TextEdit::singleline(value).font(egui::FontId::proportional(30.0))).changed()
+        },
+        SettingsKind::FilePath { label, value } =>
+        {
+            let mut row_ui = setting_row(ui, row_position, node_width - NODE_EDIT_AND_LABEL_BUFFER * 2.0, row_height, egui::Align::Center);
+            row_ui.label(egui::RichText::new(label).size(30.0));
+
+            let button_width = 80.0;
+            let text_width = (row_ui.available_width() - button_width - row_ui.spacing().item_spacing.x).max(40.0);
+            let mut changed = row_ui.add_sized([text_width, 40.0], egui::TextEdit::singleline(value).font(egui::FontId::proportional(20.0))).changed();
+
+            if row_ui.add_sized([button_width, 40.0], egui::Button::new("select")).clicked()
+            {
+                if let Some(path) = FileDialog::new().set_title("select file").pick_file()
+                {
+                    *value = path.to_string_lossy().to_string();
+                    changed = true;
+                }
+            }
+
+            changed
+        },
+        SettingsKind::Integer { label, value } =>
+        {
+            let mut row_ui = setting_row(ui, row_position, node_width - NODE_EDIT_AND_LABEL_BUFFER * 2.0, row_height, egui::Align::Center);
+            row_ui.label(egui::RichText::new(label).size(35.0));
+            let style = row_ui.style_mut();
+            style.drag_value_text_style = egui::TextStyle::Button;
+            style.text_styles.insert(egui::TextStyle::Button, egui::FontId::proportional(35.0));
+            style.spacing.interact_size = egui::vec2(100.0, 40.0);
+            row_ui.add(egui::DragValue::new(value).speed(1)).changed()
+        },
+        SettingsKind::Slider { label, value, min, max } =>
+        {
+            let mut row_ui = setting_row(ui, row_position, node_width - NODE_EDIT_AND_LABEL_BUFFER * 2.0, row_height, egui::Align::Center);
+            row_ui.label(egui::RichText::new(label).size(30.0));
+            row_ui.add(egui::Slider::new(value, min..=max)).changed()
+        },
+        SettingsKind::Choice { label, value, options } =>
+        {
+            let row_width = (ui.clip_rect().right() - row_position.x).max(0.0);
+            let mut row_ui = setting_row(ui, row_position, row_width, row_height, egui::Align::Min);
+            show_combo_label(&mut row_ui, label);
+            let previous_value = value.clone();
+            egui::ComboBox::from_id_salt((graph_viewport_title, node_key, setting_index))
+                .selected_text(value.clone())
+                .show_ui(&mut row_ui, |ui|
+                {
+                    for option in options
+                    {
+                        ui.selectable_value(value, option.to_string(), option);
+                    }
+                });
+            *value != previous_value
+        },
+        SettingsKind::Asset { label, value, kind } =>
+        {
+            let row_width = (ui.clip_rect().right() - row_position.x).max(0.0);
+            let mut row_ui = setting_row(ui, row_position, row_width, row_height, egui::Align::Min);
+            show_combo_label(&mut row_ui, label);
+
+            let selected_name = if let Some(asset_id) = *value
+            {
+                match asset_meta.get(&asset_id)
+                {
+                    Some(meta) if meta.kind == kind => meta.name.as_str(),
+                    _ => "unknown",
+                }
+            }
+            else
+            {
+                "None"
+            };
+
+            let previous_value = *value;
+            egui::ComboBox::from_id_salt((graph_viewport_title, node_key, setting_index))
+                .selected_text(selected_name)
+                .show_ui(&mut row_ui, |ui|
+                {
+                    ui.selectable_value(value, None, "None");
+                    let options: BTreeMap<AssetId, &AssetMeta> = asset_meta.iter()
+                        .filter(|(id, meta)| meta.kind == kind && (kind != AssetKind::NodeGraph || *id != current_graph_id))
+                        .map(|(id, meta)| (*id, meta))
+                        .collect();
+                    for (id, meta) in options
+                    {
+                        ui.selectable_value(value, Some(id), &meta.name);
+                    }
+                });
+            *value != previous_value
+        },
+        SettingsKind::OpenGraph { graph_id } =>
+        {
+            let mut row_ui = setting_row(ui, row_position, node_width - NODE_EDIT_AND_LABEL_BUFFER * 2.0, row_height, egui::Align::Center);
+            if row_ui.add_sized([200.0, 40.0], egui::Button::new("open viewport")).clicked()
+            {
+                graph_viewport_actions.push_back(GraphViewportAction::RequestNewGraphViewportOrFocus { graph_id });
+            }
+            false
+        },
+    }
+}
+
+fn show_combo_label(row_ui: &mut egui::Ui, label: &str)
+{
+    let style = row_ui.style_mut();
+    style.text_styles.insert(egui::TextStyle::Button, egui::FontId::proportional(35.0));
+    style.visuals.override_text_color = Some(egui::Color32::WHITE);
+    style.spacing.button_padding.y = 0.0;
+
+    row_ui.label(egui::RichText::new(label).font(egui::FontId::proportional(35.0)).color(egui::Color32::WHITE));
+    row_ui.add_space(NODE_EDIT_GAP * 2.0);
+}
+
+fn setting_row(ui: &mut egui::Ui, position: egui::Pos2, width: f32, height: f32, alignment: egui::Align) -> egui::Ui
+{
+    let rect = egui::Rect::from_min_size(position, egui::vec2(width, height));
+    ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .layout(egui::Layout::left_to_right(alignment)),
+    )
 }

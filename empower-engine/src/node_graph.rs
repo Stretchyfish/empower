@@ -13,11 +13,11 @@ pub mod port;
 pub use port::Port;
 use serde::{Deserialize, Serialize};
 
-use crate::{node_graph::{node::NodeKind, port::PortDefinition}, value::Value};
+use crate::{node_graph::{node::{node_kind::StartNode, NodeKind}, port::PortDefinition}, value::Value};
 
 pub type NodeGraphKey = i32;
 
-#[derive(Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct NodeGraph {
     pub name: String,
     pub start_node_key: NodeGraphKey, // @TODO, add a const for start node key?
@@ -44,7 +44,7 @@ impl NodeGraph {
             connections_in: HashMap::new(),
         };
 
-        let _ = node_graph.add_node(NodeKind::Start, None);
+        let _ = node_graph.add_node(StartNode, None);
 
         node_graph
     }
@@ -62,9 +62,17 @@ impl NodeGraph {
         NodeGraph::new("entry_graph")
     }
 
-    pub fn add_node(
+    pub fn add_node<T: NodeKind + 'static>(
         &mut self,
-        node_kind: NodeKind,
+        node_kind: T,
+        position: Option<egui::Pos2>,
+    ) -> NodeHandle {
+        self.add_boxed_node(Box::new(node_kind), position)
+    }
+
+    pub fn add_boxed_node(
+        &mut self,
+        node_kind: Box<dyn NodeKind>,
         position: Option<egui::Pos2>,
     ) -> NodeHandle {
 
@@ -262,7 +270,7 @@ impl NodeGraph {
         }
 
         for port_key in &output_ports_to_remove {
-            node.input_port_keys.retain(|e| e != port_key);
+            node.output_port_keys.retain(|e| e != port_key);
             self.ports.remove(&port_key);
         }
 
@@ -270,7 +278,13 @@ impl NodeGraph {
             self.remove_connection(&port_key);
         }
 
-        // @TODO, still need to add removal of output port connections
+        for port_key in output_ports_to_remove {
+            if let Some(input_port_keys) = self.connections_out.get(&port_key).cloned() {
+                for input_port_key in input_port_keys {
+                    self.remove_connection(&input_port_key);
+                }
+            }
+        }
     }
 
     pub fn remove_node(&mut self, node_key: &NodeGraphKey) -> bool
