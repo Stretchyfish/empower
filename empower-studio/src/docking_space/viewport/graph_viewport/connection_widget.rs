@@ -16,7 +16,7 @@ pub fn show(ui: &mut egui::Ui, port_from: &NodeGraphKey, port_to: &NodeGraphKey,
 
     let connection_color = get_port_color(node_graph.ports.get(port_from).unwrap());
     
-    ui.painter().line_segment([ *port_from_position, *port_to_position], egui::Stroke::new(10.0, connection_color));
+    ui.painter().line_segment([ *port_from_position, *port_to_position], egui::Stroke::new(10.0_f32, connection_color));
 
     if !*developer_mode
     {
@@ -45,5 +45,5 @@ pub fn search_show(ui: &mut egui::Ui, selected_port: &NodeGraphKey, node_graph: 
     
     let connection_color = get_port_color(node_graph.ports.get(selected_port).unwrap());
 
-    ui.painter().line_segment([ *port_position, *mouse_scene_position], egui::Stroke::new(10.0, connection_color));
+    ui.painter().line_segment([ *port_position, *mouse_scene_position], egui::Stroke::new(10.0_f32, connection_color));
 }
