@@ -1,8 +1,21 @@
 use std::collections::HashMap;
 
-use empower_engine::node_graph::{NodeGraph, NodeGraphKey};
+use empower_engine::node_graph::{NodeGraph, NodeGraphKey, port::PortDirection};
 
 use super::get_port_color;
+
+fn connection_curve(from: egui::Pos2, to: egui::Pos2, color: egui::Color32) -> egui::epaint::CubicBezierShape
+{
+    let handle_length = ((to.x - from.x).abs() * 0.5).max(80.0);
+    let handle_offset = egui::vec2(handle_length, 0.0);
+
+    egui::epaint::CubicBezierShape::from_points_stroke(
+        [from, from + handle_offset, to - handle_offset, to],
+        false,
+        egui::Color32::TRANSPARENT,
+        egui::Stroke::new(10.0, color),
+    )
+}
 
 pub fn show(ui: &mut egui::Ui, port_from: &NodeGraphKey, port_to: &NodeGraphKey, node_graph: &NodeGraph, cached_port_position: &HashMap<NodeGraphKey, egui::Pos2>, developer_mode: &bool)
 {
@@ -16,17 +29,17 @@ pub fn show(ui: &mut egui::Ui, port_from: &NodeGraphKey, port_to: &NodeGraphKey,
 
     let connection_color = get_port_color(node_graph.ports.get(port_from).unwrap());
     
-    ui.painter().line_segment([ *port_from_position, *port_to_position], egui::Stroke::new(10.0_f32, connection_color));
+    let curve = connection_curve(*port_from_position, *port_to_position, connection_color);
+    let connection_curve_midpoint = curve.sample(0.5);
+    ui.painter().add(curve);
 
     if !*developer_mode
     {
         return;
     }
 
-    let connection_line_midpoint = (*port_from_position + port_to_position.to_vec2()) / 2.0;
-
     ui.painter().text(
-        connection_line_midpoint,
+        connection_curve_midpoint,
         egui::Align2::CENTER_CENTER,
         port_to.to_string(),
         egui::FontId::proportional(25.0),
@@ -43,7 +56,13 @@ pub fn search_show(ui: &mut egui::Ui, selected_port: &NodeGraphKey, node_graph: 
 
     let port_position = cached_port_position.get(selected_port).unwrap();
     
-    let connection_color = get_port_color(node_graph.ports.get(selected_port).unwrap());
+    let port = node_graph.ports.get(selected_port).unwrap();
+    let connection_color = get_port_color(port);
 
-    ui.painter().line_segment([ *port_position, *mouse_scene_position], egui::Stroke::new(10.0_f32, connection_color));
+    let (from, to) = match port.direction
+    {
+        PortDirection::Output => (*port_position, *mouse_scene_position),
+        PortDirection::Input => (*mouse_scene_position, *port_position),
+    };
+    ui.painter().add(connection_curve(from, to, connection_color));
 }
