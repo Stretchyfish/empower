@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 
 use empower_engine::node_graph::node::{NodeKind, node_kind::{BranchNode, ImageNode, ListNode, LoopNode, MathGraphNode, PrintNode, ReadFileNode, ShowImageNode, SubGraphNode, WaitNode}};
 
-use super::GraphViewportAction;
+use super::{GraphViewportAction, node_widget};
 
 struct NodeType // @TODO, find a better name
 {
@@ -94,7 +94,7 @@ impl NodePicker
         self.search_text = String::new();
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, graph_viewport_actions: &mut VecDeque<GraphViewportAction>, mouse_position: &egui::Pos2)
+    pub fn show(&mut self, ui: &mut egui::Ui, graph_viewport_actions: &mut VecDeque<GraphViewportAction>, mouse_scene_position: egui::Pos2)
     {
         if !self.show
         {
@@ -212,9 +212,10 @@ impl NodePicker
             }
         }
 
-        if node_to_add.is_some()
+        if let Some(node_kind) = node_to_add
         {
-            graph_viewport_actions.push_back( GraphViewportAction::AddNodeToGraph { node_kind: node_to_add.unwrap(), position: Some(*mouse_position) });
+            let position = mouse_scene_position - node_widget::title_center_offset(ui, node_kind.as_ref());
+            graph_viewport_actions.push_back( GraphViewportAction::PickNode { node_kind, position });
             self.show = false;
         }
     }

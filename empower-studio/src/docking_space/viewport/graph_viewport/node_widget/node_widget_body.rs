@@ -15,6 +15,38 @@ const NODE_BODY_BUTTON_AREA_OVERLAP: f32 = 12.0;
 const NODE_EDIT_GAP: f32 = 10.0;
 const NODE_EDIT_AND_LABEL_BUFFER: f32 = 20.0;
 
+const NODE_TITLE_FONT_SIZE: f32 = 40.0;
+
+fn title_layout(ui: &egui::Ui, node_key: &NodeGraphKey, node: &Node, developer_mode: bool) -> (String, egui::Vec2)
+{
+    let mut node_title = node.kind.name().to_string();
+
+    if developer_mode
+    {
+        node_title = format!("{} [{}]", node_title, node_key.to_string());
+    }
+
+    let text_size = ui.painter()
+                        .layout_no_wrap(
+                            node_title.to_string(),
+                            egui::FontId::proportional(NODE_TITLE_FONT_SIZE),
+                            egui::Color32::YELLOW,
+                        )
+                        .size();
+
+    (node_title, text_size)
+}
+
+pub fn title_center_offset(ui: &egui::Ui, node_kind: &dyn NodeKind) -> egui::Vec2
+{
+    let text_height = ui.painter().layout_no_wrap(
+        node_kind.name().to_string(),
+        egui::FontId::proportional(NODE_TITLE_FONT_SIZE),
+        egui::Color32::WHITE,
+    ).size().y;
+    egui::vec2(node_kind.size().x / 2.0, text_height - NODE_BODY_TITLE_AREA_OVERLAP / 2.0)
+}
+
 pub fn show(
             ui: &mut egui::Ui, 
             node_key: &NodeGraphKey,
@@ -35,24 +67,8 @@ pub fn show(
         area_select.as_mut().unwrap().check_if_node_is_inside_area_select_and_add_if_it_is(&node_key, &node_rect);
     }
 
-    let title_text_font_size = 40.0;
+    let (node_title, text_size) = title_layout(ui, node_key, node, *developer_mode);
 
-    let mut node_title = node.kind.name().to_string();
-
-    if *developer_mode
-    {
-       node_title = format!("{} [{}]", node_title, node_key.to_string());
-    }
-
-    let text_size = ui.painter()
-                        .layout_no_wrap(
-                            node_title.to_string(),
-                            egui::FontId::proportional(title_text_font_size),
-                            egui::Color32::YELLOW,
-                        )
-                        .size();
-    
-        
     let title_box_rect = egui::Rect::from_min_size(
             node_rect.min,
             egui::Vec2 {
@@ -97,7 +113,7 @@ pub fn show(
         node_title_pos,
         egui::Align2::CENTER_CENTER,
         node_title,
-        egui::FontId::proportional(title_text_font_size),
+        egui::FontId::proportional(NODE_TITLE_FONT_SIZE),
         egui::Color32::WHITE,
     );
 

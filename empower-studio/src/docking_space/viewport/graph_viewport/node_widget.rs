@@ -6,6 +6,7 @@ use crate::docking_space::viewport::graph_viewport::{area_select::AreaSelect};
 use super::GraphViewportAction;
 
 mod node_widget_body;
+pub use node_widget_body::title_center_offset;
 mod node_widget_ports;
 pub use node_widget_ports::EditablePortValue;
 

@@ -131,7 +131,6 @@ pub fn show(graph_viewport: &mut GraphViewport, ui: &mut egui::Ui, studio_contex
     }
 
     let node_graph = node_graph.unwrap();
-    graph_viewport.node_picker.show(ui, &mut graph_viewport_actions, &graph_viewport.mouse_scene_position_last_frame);
     graph_viewport.selected_nodes_quick_menu.show(ui, &graph_viewport.selected_nodes, &mut graph_viewport_actions);
 
     graph_viewport.show_canvas(ui, &mut graph_viewport_actions, node_graph, user_inputs, cache, viewport_name, &project.assets.meta, &developer_mode);
@@ -166,6 +165,14 @@ impl GraphViewport
         .drag_pan_buttons(drag_pan_button)
         .show(ui, &mut scene_rect, |scene_ui|
         {
+            let mouse_scene_position = self.screen_position_to_scene_position(&user_inputs.mouse_position, scene_ui);
+            self.node_picker.show(scene_ui, &mut graph_viewport_actions, mouse_scene_position);
+            if matches!(graph_viewport_actions.back(), Some(GraphViewportAction::PickNode { .. }))
+            {
+                // Placement already uses the current pointer position, including movement over the picker.
+                self.mouse_scene_position_last_frame = mouse_scene_position;
+            }
+
             show_scene_grid(scene_ui);
 
             for connection in &node_graph.connections_in
@@ -559,6 +566,16 @@ impl GraphViewport
                     self.selected_nodes.clear();
                 }
 
+                GraphViewportAction::PickNode { node_kind, position } =>
+                {
+                    let node_graph = studio_context.get_project_mut().assets.get_node_graph_mut(&self.graph_asset_id).unwrap();
+                    let node_key = node_graph.add_boxed_node(node_kind, Some(position)).node_key;
+                    self.selected_nodes.clear();
+                    self.selected_nodes.insert(node_key);
+                    self.selected_nodes_quick_menu.off();
+                    self.selected_port = None;
+                    self.area_select = None;
+                },
                 GraphViewportAction::AddNodeToGraph { node_kind, position } =>
                 {
                     let node_graph = studio_context.get_project_mut().assets.get_node_graph_mut(&self.graph_asset_id).unwrap();
@@ -582,6 +599,7 @@ pub enum GraphViewportAction
     NodeSettingsChanged { node_key: NodeGraphKey },
     PortEditWasChanged { port_key: NodeGraphKey },
     RequestNewGraphViewportOrFocus { graph_id: AssetId },
+    PickNode { node_kind: Box<dyn NodeKind>, position: egui::Pos2 },
     AddNodeToGraph { node_kind: Box<dyn NodeKind>, position: Option<egui::Pos2>},
 }
 
