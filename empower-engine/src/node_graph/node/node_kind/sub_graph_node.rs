@@ -67,16 +67,6 @@ impl SubGraphNode
 impl NodeKind for SubGraphNode
 {
     fn name(&self) -> &str { "sub graph" }
-    fn size(&self) -> egui::Vec2
-    {
-        if self.graph_asset_id.is_none()
-        {
-            return egui::vec2(300.0, 170.0);
-        }
-
-        let extra_vertical_offset = 40.0 * (std::cmp::max(self.graph_start_node_output_port_definitions.len(), self.graph_end_node_input_port_definitions.len()) as f32);
-        egui::vec2(300.0, 220.0 + extra_vertical_offset)
-    }
 
     fn settings(&mut self) -> Vec<SettingsKind<'_>>
     {

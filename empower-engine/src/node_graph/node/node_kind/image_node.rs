@@ -32,7 +32,6 @@ impl ImageNode
 impl NodeKind for ImageNode
 {
     fn name(&self) -> &str { "image" }
-    fn size(&self) -> egui::Vec2 { egui::vec2(300.0, 220.0) }
     fn settings(&mut self) -> Vec<SettingsKind<'_>>
     {
         vec![

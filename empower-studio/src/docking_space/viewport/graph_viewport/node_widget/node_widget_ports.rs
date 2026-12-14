@@ -8,13 +8,8 @@ use super::GraphViewportAction;
 
 use super::super::get_port_color;
 
-use super::{PORT_SIZE, VERTICAL_PORT_GAB};
-
-const PORT_AND_TEXT_HORIZONTAL_BUFFER: f32 = 40.0;
-const PORT_TEXT_FONT_SIZE: f32 = 35.0;
-const TEXT_AND_EDIT_HORIZONTAL_BUFFER: f32 = 20.0; 
-
-const INTEGER_EDIT_BOX_LENGTH: f32 = 120.0;
+use super::PORT_SIZE;
+use super::layout::{NodeLayout, PORT_FONT_SIZE as PORT_TEXT_FONT_SIZE, PORT_LABEL_PADDING as PORT_AND_TEXT_HORIZONTAL_BUFFER, EDIT_GAP as TEXT_AND_EDIT_HORIZONTAL_BUFFER, EDIT_WIDTH as INTEGER_EDIT_BOX_LENGTH};
 
 pub fn show(
             ui: &mut egui::Ui, 
@@ -25,20 +20,13 @@ pub fn show(
             port_has_connection: &bool,
             graph_viewport_title: &String, 
             graph_viewport_action: &mut VecDeque<GraphViewportAction>,
-            node_size: &egui::Vec2,
+            layout: &NodeLayout,
             cached_port_positions: &mut HashMap<NodeGraphKey, egui::Pos2>,
             cached_editable_port_value: &mut HashMap<NodeGraphKey, EditablePortValue>,
-            vertical_offset_before_showing_ports: f32,
             developer_mode: &bool,
 )
 {
-    let horizontal_offset = match port.direction
-    {
-        PortDirection::Input => 0.0,
-        PortDirection::Output => node_size.x,
-    };
-    
-    let port_position  = *node_position + egui::Vec2 { x: horizontal_offset, y: vertical_offset_before_showing_ports + VERTICAL_PORT_GAB / 2.0 + port_index as f32 * VERTICAL_PORT_GAB};
+    let port_position = *node_position + layout.port_offset(port.direction, port_index);
     let port_rect = egui::Rect::from_center_size(port_position, PORT_SIZE);
 
     let port_response = ui.interact(port_rect, egui::Id::from( graph_viewport_title.to_owned() + "_port_" + port_key.to_string().as_str()), egui::Sense::click_and_drag());
@@ -167,16 +155,10 @@ pub fn show(
         },
         EditablePortValue::CheckBox( toggle ) =>
         {
-            let input_port_checkbox_size = egui::Vec2{ x: 120.0, y: 0.0 };
-            let input_port_checkbox_rect = egui::Rect::from_min_size(port_edit_position, input_port_checkbox_size);
-
-            // @TODO, improve this, and fix box size
-            let checkbox = egui::Checkbox::new(
-                                            toggle, 
-                                            egui::RichText::new("").font(egui::FontId::proportional(35.0))
-            );
-
-            ui.put(input_port_checkbox_rect, checkbox).changed()
+            let size = super::layout::checkbox_size(ui);
+            let center = egui::pos2(port_edit_position.x + size.x / 2.0, port_position.y);
+            let rect = egui::Rect::from_center_size(center, size);
+            ui.put(rect, egui::Checkbox::without_text(toggle)).changed()
         },
         EditablePortValue::TwoBox( text1, text2 ) =>
         {

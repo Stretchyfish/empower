@@ -63,7 +63,6 @@ impl<T: NodeKind + Any> NodeKindAny for T
 pub trait NodeKind: NodeKindClone + NodeKindAny
 {
     fn name(&self) -> &str;
-    fn size(&self) -> egui::Vec2;
     fn settings(&mut self) -> Vec<SettingsKind<'_>> { Vec::new() }
     fn input_port_definitions(&self) -> Vec<PortDefinition>;
     fn output_port_definitions(&self) -> Vec<PortDefinition>;

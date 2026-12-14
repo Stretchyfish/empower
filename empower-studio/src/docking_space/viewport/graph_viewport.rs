@@ -173,6 +173,24 @@ impl GraphViewport
                 self.mouse_scene_position_last_frame = mouse_scene_position;
             }
 
+            let layouts: HashMap<_, _> = node_graph.nodes.iter_mut().map(|(key, node)|
+            {
+                let title = if *developer_mode { format!("{} [{}]", node.kind.name(), key) } else { node.kind.name().to_owned() };
+                (*key, node_widget::NodeLayout::measure(scene_ui, node.kind.as_mut(), &title))
+            }).collect();
+            // Refresh endpoints before drawing connections so resizing takes effect in the same frame.
+            for (key, node) in &node_graph.nodes
+            {
+                let layout = &layouts[key];
+                for (ports, direction) in [(&node.input_port_keys, PortDirection::Input), (&node.output_port_keys, PortDirection::Output)]
+                {
+                    for (index, port_key) in ports.iter().enumerate()
+                    {
+                        cached_port_positions.insert(*port_key, node.position + layout.port_offset(direction, index));
+                    }
+                }
+            }
+
             show_scene_grid(scene_ui);
 
             for connection in &node_graph.connections_in
@@ -185,7 +203,7 @@ impl GraphViewport
                 let node_address = cache.session.instruction_highlighted_nodes.as_ref().unwrap();
                 if node_address.graph_id == self.graph_asset_id
                 {
-                    node_widget::highlight(scene_ui, &node_address.node_key, node_graph, egui::Color32::BLUE);
+                    node_widget::highlight(scene_ui, &node_address.node_key, node_graph, egui::Color32::BLUE, &layouts[&node_address.node_key]);
                 }
             }
 
@@ -193,7 +211,7 @@ impl GraphViewport
             {
                 if highlighed_node_address.graph_id == self.graph_asset_id
                 {
-                    node_widget::highlight(scene_ui, &highlighed_node_address.node_key, node_graph, egui::Color32::GREEN);
+                    node_widget::highlight(scene_ui, &highlighed_node_address.node_key, node_graph, egui::Color32::GREEN, &layouts[&highlighed_node_address.node_key]);
                 }
             }
 
@@ -202,18 +220,18 @@ impl GraphViewport
             {
                 if self.selected_nodes.contains(&node_key)
                 {
-                    node_widget::highlight(scene_ui, &node_key, node_graph, egui::Color32::ORANGE);
+                    node_widget::highlight(scene_ui, &node_key, node_graph, egui::Color32::ORANGE, &layouts[&node_key]);
                 }
 
                 if self.area_select.is_some()
                 {
                     if self.area_select.as_ref().unwrap().nodes_inside_rect.contains(&node_key)
                     {
-                        node_widget::highlight(scene_ui, &node_key, node_graph, egui::Color32::ORANGE);
+                        node_widget::highlight(scene_ui, &node_key, node_graph, egui::Color32::ORANGE, &layouts[&node_key]);
                     }
                 }
 
-                node_widget::show(scene_ui, &node_key, &self.graph_asset_id, node_graph, &viewport_name, &mut graph_viewport_actions, &mut self.area_select, cached_port_positions, cached_editable_port_values, asset_meta, developer_mode);
+                node_widget::show(scene_ui, &node_key, &self.graph_asset_id, node_graph, &viewport_name, &mut graph_viewport_actions, &mut self.area_select, cached_port_positions, cached_editable_port_values, asset_meta, developer_mode, &layouts[&node_key]);
             }
 
             if self.selected_port.is_some()

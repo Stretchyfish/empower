@@ -212,9 +212,11 @@ impl NodePicker
             }
         }
 
-        if let Some(node_kind) = node_to_add
+        if let Some(mut node_kind) = node_to_add
         {
-            let position = mouse_scene_position - node_widget::title_center_offset(ui, node_kind.as_ref());
+            let title = node_kind.name().to_owned();
+            let layout = node_widget::NodeLayout::measure(ui, node_kind.as_mut(), &title);
+            let position = mouse_scene_position - layout.title_center_offset();
             graph_viewport_actions.push_back( GraphViewportAction::PickNode { node_kind, position });
             self.show = false;
         }

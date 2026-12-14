@@ -27,11 +27,6 @@ impl ListNode
 impl NodeKind for ListNode
 {
     fn name(&self) -> &str { "list" }
-    fn size(&self) -> egui::Vec2
-    {
-        let extra_vertical_gap = 60.0 * self.size as f32;
-        egui::vec2(300.0, 220.0 + extra_vertical_gap)
-    }
 
     fn settings(&mut self) -> Vec<SettingsKind<'_>>
     {

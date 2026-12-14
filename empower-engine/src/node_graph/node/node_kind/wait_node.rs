@@ -9,7 +9,6 @@ pub struct WaitNode;
 impl NodeKind for WaitNode
 {
     fn name(&self) -> &str { "wait" }
-    fn size(&self) -> egui::Vec2 { egui::vec2(300.0, 220.0) }
     fn input_port_definitions(&self) -> Vec<PortDefinition>
     {
         vec![PortDefinition::new_input_execution_port(""), PortDefinition::new_input_data_port("seconds".to_string(), vec![Value::Float(1.0)])]

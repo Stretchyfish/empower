@@ -7,45 +7,10 @@ use crate::docking_space::viewport::graph_viewport::{GraphViewportAction, area_s
 
 const NODE_BODY_COLOR: egui::Color32 = egui::Color32::from_rgb(63, 63, 63);
 
-const NODE_BOTTOM_RECT_HEIGHT: f32 = 20.0;
-
-const NODE_BODY_TITLE_AREA_OVERLAP: f32 = 12.0; // Due to the drawing of the body in 3 steps, a bit of overlap is done to smoothen
-const NODE_BODY_BUTTON_AREA_OVERLAP: f32 = 12.0;
+use super::layout::{NodeLayout, SETTING_ROW_HEIGHT};
 
 const NODE_EDIT_GAP: f32 = 10.0;
 const NODE_EDIT_AND_LABEL_BUFFER: f32 = 20.0;
-
-const NODE_TITLE_FONT_SIZE: f32 = 40.0;
-
-fn title_layout(ui: &egui::Ui, node_key: &NodeGraphKey, node: &Node, developer_mode: bool) -> (String, egui::Vec2)
-{
-    let mut node_title = node.kind.name().to_string();
-
-    if developer_mode
-    {
-        node_title = format!("{} [{}]", node_title, node_key.to_string());
-    }
-
-    let text_size = ui.painter()
-                        .layout_no_wrap(
-                            node_title.to_string(),
-                            egui::FontId::proportional(NODE_TITLE_FONT_SIZE),
-                            egui::Color32::YELLOW,
-                        )
-                        .size();
-
-    (node_title, text_size)
-}
-
-pub fn title_center_offset(ui: &egui::Ui, node_kind: &dyn NodeKind) -> egui::Vec2
-{
-    let text_height = ui.painter().layout_no_wrap(
-        node_kind.name().to_string(),
-        egui::FontId::proportional(NODE_TITLE_FONT_SIZE),
-        egui::Color32::WHITE,
-    ).size().y;
-    egui::vec2(node_kind.size().x / 2.0, text_height - NODE_BODY_TITLE_AREA_OVERLAP / 2.0)
-}
 
 pub fn show(
             ui: &mut egui::Ui, 
@@ -55,113 +20,35 @@ pub fn show(
             graph_viewport_title: &String, 
             graph_viewport_actions: &mut VecDeque<GraphViewportAction>,
             area_select: &mut Option<AreaSelect>,
-            node_size: &egui::Vec2,
+            layout: &NodeLayout,
             asset_meta: &HashMap<AssetId, AssetMeta>,
             developer_mode: &bool,
-        ) -> f32
+        )
 {
-    let node_rect = egui::Rect::from_min_size(node.position, *node_size);
-
-    if area_select.is_some()
+    let node_rect = egui::Rect::from_min_size(node.position, layout.size);
+    if let Some(area_select) = area_select
     {
-        area_select.as_mut().unwrap().check_if_node_is_inside_area_select_and_add_if_it_is(&node_key, &node_rect);
+        area_select.check_if_node_is_inside_area_select_and_add_if_it_is(node_key, &node_rect);
     }
-
-    let (node_title, text_size) = title_layout(ui, node_key, node, *developer_mode);
-
-    let title_box_rect = egui::Rect::from_min_size(
-            node_rect.min,
-            egui::Vec2 {
-                x: node_rect.size().x,
-                y: text_size.y * 2.0,
-            },
-    );
-    
-    let node_title_pos = egui::Pos2 {
-        x: title_box_rect.center().x,
-        y: title_box_rect.min.y
-            + (title_box_rect.size().y - NODE_BODY_TITLE_AREA_OVERLAP) / 2.0,
-    };
-    
-    let mut title_rect_color = egui::Color32::from_rgb(50, 50, 50);
-
-    let node_title_reponse = ui.interact(
+    let title_box_rect = egui::Rect::from_min_size(node.position, egui::vec2(layout.size.x, layout.title_height));
+    let title_response = ui.interact(
         title_box_rect,
-        egui::Id::new(graph_viewport_title.to_owned() + "_node_body_" + node_key.to_string().as_str()),
+        egui::Id::new(graph_viewport_title.to_owned() + "_node_body_" + &node_key.to_string()),
         egui::Sense::click_and_drag(),
     );
-
-    if node_title_reponse.hovered() // Important that this is done before clicked
+    if title_response.clicked()
     {
-        title_rect_color = egui::Color32::from_rgb(40, 40, 40);
+        graph_viewport_actions.push_back(GraphViewportAction::ClickedNodeTitle { node_key: *node_key });
     }
-
-    if node_title_reponse.clicked()
-    {
-        graph_viewport_actions.push_back( GraphViewportAction::ClickedNodeTitle { node_key: *node_key });
-    }
-
-    ui.painter().rect(
-        title_box_rect,
-        6.0,
-        title_rect_color,
-        egui::Stroke::NONE,
-        egui::StrokeKind::Inside,
-    );
-
+    ui.painter().rect_filled(node_rect, 6.0, NODE_BODY_COLOR);
+    ui.painter().rect_filled(title_box_rect, 6.0, egui::Color32::from_gray(if title_response.hovered() { 40 } else { 50 }));
+    let title = if *developer_mode { format!("{} [{}]", node.kind.name(), node_key) } else { node.kind.name().to_owned() };
     ui.painter().text(
-        node_title_pos,
-        egui::Align2::CENTER_CENTER,
-        node_title,
-        egui::FontId::proportional(NODE_TITLE_FONT_SIZE),
-        egui::Color32::WHITE,
+        title_box_rect.center(), egui::Align2::CENTER_CENTER, title,
+        egui::FontId::proportional(super::layout::TITLE_FONT_SIZE), egui::Color32::WHITE,
     );
-
-    let node_rect_round_bottom = egui::Rect::from_min_size(
-        egui::Pos2 {
-            x: node_rect.min.x,
-            y: node_rect.max.y - NODE_BOTTOM_RECT_HEIGHT,
-            // y: node_rect.max.y,
-        },
-        egui::Vec2 {
-            x: node_rect.size().x,
-            y: NODE_BOTTOM_RECT_HEIGHT,
-        },
-    );
-
-    ui.painter().rect(
-        node_rect_round_bottom,
-        6.0,
-        NODE_BODY_COLOR,
-        egui::Stroke::NONE,
-        egui::StrokeKind::Inside,
-    );
-    
-    let node_rect_without_title_and_bottom = egui::Rect::from_min_size(
-        egui::Pos2 {
-            x: node_rect.min.x,
-            y: node_rect.min.y + title_box_rect.size().y - NODE_BODY_TITLE_AREA_OVERLAP,
-        },
-        egui::Vec2 {
-            x: node_rect.size().x,
-            y: node_rect.size().y
-                                    - title_box_rect.size().y + NODE_BODY_TITLE_AREA_OVERLAP
-                                    - node_rect_round_bottom.size().y + NODE_BODY_BUTTON_AREA_OVERLAP,
-        },
-    );
-
-    ui.painter().rect(
-        node_rect_without_title_and_bottom,
-        0.0,
-        NODE_BODY_COLOR,
-        egui::Stroke::NONE,
-        egui::StrokeKind::Inside,
-    );
-
-    let settings_rect = egui::Rect::from_min_max(egui::pos2(node_rect.min.x, title_box_rect.max.y), node_rect.max);
-    let settings_height = show_settings(ui, node_key, current_graph_id, node.kind.as_mut(), graph_viewport_title, graph_viewport_actions, settings_rect, asset_meta);
-
-    title_box_rect.size().y + settings_height
+    let settings_rect = egui::Rect::from_min_max(egui::pos2(node.position.x, title_box_rect.bottom()), node_rect.max);
+    show_settings(ui, node_key, current_graph_id, node.kind.as_mut(), graph_viewport_title, graph_viewport_actions, settings_rect, asset_meta);
 }
 
 fn show_settings(
@@ -178,7 +65,7 @@ fn show_settings(
     let mut settings_height = NODE_EDIT_GAP;
     for (setting_index, setting) in node_kind.settings().into_iter().enumerate()
     {
-        let row_height = setting.height();
+        let row_height = SETTING_ROW_HEIGHT;
         let row_position = egui::pos2(settings_rect.min.x + NODE_EDIT_AND_LABEL_BUFFER, settings_rect.min.y + settings_height);
         let changed = show_setting(ui, setting, row_position, settings_rect.width(), row_height, graph_viewport_title, node_key, current_graph_id, setting_index, graph_viewport_actions, asset_meta);
 
@@ -254,11 +141,13 @@ fn show_setting(
         },
         SettingsKind::Choice { label, value, options } =>
         {
-            let row_width = (ui.clip_rect().right() - row_position.x).max(0.0);
+            let row_width = node_width - NODE_EDIT_AND_LABEL_BUFFER * 2.0;
             let mut row_ui = setting_row(ui, row_position, row_width, row_height, egui::Align::Min);
             show_combo_label(&mut row_ui, label);
             let previous_value = value.clone();
             egui::ComboBox::from_id_salt((graph_viewport_title, node_key, setting_index))
+                .width(row_ui.available_width())
+                .truncate()
                 .selected_text(value.clone())
                 .show_ui(&mut row_ui, |ui|
                 {
@@ -271,7 +160,7 @@ fn show_setting(
         },
         SettingsKind::Asset { label, value, kind } =>
         {
-            let row_width = (ui.clip_rect().right() - row_position.x).max(0.0);
+            let row_width = node_width - NODE_EDIT_AND_LABEL_BUFFER * 2.0;
             let mut row_ui = setting_row(ui, row_position, row_width, row_height, egui::Align::Min);
             show_combo_label(&mut row_ui, label);
 
@@ -290,6 +179,8 @@ fn show_setting(
 
             let previous_value = *value;
             egui::ComboBox::from_id_salt((graph_viewport_title, node_key, setting_index))
+                .width(row_ui.available_width())
+                .truncate()
                 .selected_text(selected_name)
                 .show_ui(&mut row_ui, |ui|
                 {

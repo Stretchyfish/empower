@@ -9,7 +9,6 @@ pub struct ShowImageNode;
 impl NodeKind for ShowImageNode
 {
     fn name(&self) -> &str { "show image" }
-    fn size(&self) -> egui::Vec2 { egui::vec2(300.0, 220.0) }
     fn input_port_definitions(&self) -> Vec<PortDefinition>
     {
         vec![

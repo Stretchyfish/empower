@@ -9,7 +9,6 @@ pub struct BranchNode;
 impl NodeKind for BranchNode
 {
     fn name(&self) -> &str { "branch" }
-    fn size(&self) -> egui::Vec2 { egui::vec2(330.0, 220.0) }
     fn input_port_definitions(&self) -> Vec<PortDefinition>
     {
         vec![PortDefinition::new_input_execution_port(""), PortDefinition::new_input_data_port("condition".to_string(), vec![Value::Bool(false)])]

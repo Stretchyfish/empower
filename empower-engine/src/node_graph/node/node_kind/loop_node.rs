@@ -36,14 +36,6 @@ impl NodeKind for LoopNode
         }]
     }
 
-    fn size(&self) -> egui::Vec2
-    {
-        match self.mode.as_str()
-        {
-            "ranged" => egui::vec2(480.0, 400.0),
-            _ => egui::vec2(300.0, 220.0),
-        }
-    }
 
     fn input_port_definitions(&self) -> Vec<PortDefinition>
     {

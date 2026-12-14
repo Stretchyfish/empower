@@ -9,7 +9,6 @@ pub struct MathGraphNode;
 impl NodeKind for MathGraphNode
 {
     fn name(&self) -> &str { "math graph" }
-    fn size(&self) -> egui::Vec2 { egui::vec2(300.0, 220.0) }
     fn input_port_definitions(&self) -> Vec<PortDefinition>
     {
         vec![

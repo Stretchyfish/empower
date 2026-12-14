@@ -35,7 +35,6 @@ impl ReadFileNode
 impl NodeKind for ReadFileNode
 {
     fn name(&self) -> &str { "read file" }
-    fn size(&self) -> egui::Vec2 { egui::vec2(300.0, 360.0) }
     fn settings(&mut self) -> Vec<SettingsKind<'_>>
     {
         let detail = match self.read_mode.as_str()
