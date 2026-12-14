@@ -74,6 +74,20 @@ impl GraphViewport
     }
 }
 
+fn snap_position_to_grid(position: egui::Pos2) -> egui::Pos2
+{
+    egui::pos2(
+        (position.x / GRID_SPACING).round() * GRID_SPACING,
+        (position.y / GRID_SPACING).round() * GRID_SPACING,
+    )
+}
+
+// Round the pointer positions, rather than each frame's delta, so slow motion is preserved.
+fn snapped_mouse_delta(current: egui::Pos2, delta: egui::Vec2) -> egui::Vec2
+{
+    snap_position_to_grid(current) - snap_position_to_grid(current - delta)
+}
+
 fn show_scene_grid(scene_ui: &egui::Ui)
 {
     let visible_scene_rect = scene_ui.clip_rect();
@@ -138,7 +152,7 @@ pub fn show(graph_viewport: &mut GraphViewport, ui: &mut egui::Ui, studio_contex
     if ui.ui_contains_pointer()
     {
         graph_viewport.process_effect_of_global_actions(user_inputs, studio_context, &mut graph_viewport_actions);
-        graph_viewport.apply_mouse_delta_to_selected_nodes(studio_context);
+        graph_viewport.apply_mouse_delta_to_selected_nodes(studio_context, user_inputs.holding_ctrl);
     }
 
     graph_viewport.process_graph_viewport_actions(studio_context, user_inputs, graph_viewport_actions, viewport_name);
@@ -261,7 +275,7 @@ impl GraphViewport
         self.scene_rect = scene_rect;
     }
 
-    fn apply_mouse_delta_to_selected_nodes(&self, studio_context: &mut StudioContext)
+    fn apply_mouse_delta_to_selected_nodes(&self, studio_context: &mut StudioContext, snap_to_grid: bool)
     {
         if self.selected_nodes_quick_menu.is_active()
         {
@@ -269,11 +283,26 @@ impl GraphViewport
         }
 
         let node_graph = studio_context.get_project_mut().assets.get_node_graph_mut(&self.graph_asset_id).unwrap();
+        let movement = if snap_to_grid
+        {
+            snapped_mouse_delta(self.mouse_scene_position_last_frame, self.mouse_scene_delta_last_frame)
+        }
+        else
+        {
+            self.mouse_scene_delta_last_frame
+        };
 
         for selected_node_key in &self.selected_nodes
         {
             let node = node_graph.nodes.get_mut(&selected_node_key ).unwrap();
-            node.position += self.mouse_scene_delta_last_frame;
+            if snap_to_grid
+            {
+                node.position = snap_position_to_grid(node.position) + movement;
+            }
+            else
+            {
+                node.position += movement;
+            }
         }
     }
 
@@ -692,5 +721,35 @@ fn get_port_color(port: &Port) -> egui::Color32 // @TODO, move this into its own
                 Value::Text(_) => egui::Color32::YELLOW,
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests
+{
+    use super::*;
+
+    #[test]
+    fn slow_pointer_motion_advances_and_reverses_without_extra_state()
+    {
+        let mut position = egui::pos2(80.0, -40.0);
+        for x in 1..=80
+        {
+            position += snapped_mouse_delta(egui::pos2(x as f32, 0.0), egui::vec2(1.0, 0.0));
+        }
+        assert_eq!(position, egui::pos2(160.0, -40.0));
+        for x in (0..80).rev()
+        {
+            position += snapped_mouse_delta(egui::pos2(x as f32, 0.0), egui::vec2(-1.0, 0.0));
+        }
+        assert_eq!(position, egui::pos2(80.0, -40.0));
+    }
+
+    #[test]
+    fn snapping_uses_nearest_dot_in_both_directions()
+    {
+        assert_eq!(snap_position_to_grid(egui::pos2(19.0, 21.0)), egui::pos2(0.0, 40.0));
+        assert_eq!(snap_position_to_grid(egui::pos2(-19.0, -21.0)), egui::pos2(0.0, -40.0));
+        assert_eq!(snap_position_to_grid(egui::pos2(80.0, -120.0)), egui::pos2(80.0, -120.0));
     }
 }
