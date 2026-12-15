@@ -1,12 +1,4 @@
-mod studio_context;
-use studio_context::StudioContext;
-
-mod menu_bar;
-mod global_space;
-mod docking_space;
-mod execution_space;
-
-mod user_inputs;
+use empower_studio::EmpowerStudioApplication;
 
 fn main() -> Result<(), eframe::Error>
 {
@@ -46,41 +38,3 @@ fn main() -> Result<(), eframe::Error>
         ),
     )
 }
-
-pub struct EmpowerStudioApplication
-{
-    studio_context: StudioContext,
-}
-
-impl EmpowerStudioApplication
-{
-    pub fn new() -> Self
-    {
-        Self 
-        {
-            studio_context: StudioContext::new(),
-        }
-    }
-}
-
-impl eframe::App for EmpowerStudioApplication
-{
-    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame)
-    {
-        let user_inputs = user_inputs::get_user_inputs(ui);
-
-        menu_bar::show(ui, &mut self.studio_context);
-        docking_space::show(ui, &mut self.studio_context, &user_inputs);
-        global_space::show(ui, &mut self.studio_context, &user_inputs);
-        execution_space::show(ui, &mut self.studio_context);
-
-        self.studio_context.process_requests();
-    }
-
-    fn on_exit(&mut self)
-    {
-        self.studio_context.request_save_studio();
-        self.studio_context.process_requests(); // Ensures everything is shut down in the correct order
-    }
-}
-

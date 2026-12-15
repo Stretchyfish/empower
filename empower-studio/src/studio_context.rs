@@ -77,6 +77,31 @@ impl StudioContext
         }
     }
 
+    pub fn new_headless() -> Self
+    {
+        let project = Project::new();
+        StudioContext
+        {
+            layout: Layout::default_layout(&project.assets),
+
+            project,
+            settings: Settings::new(),
+
+            executor_settings: ExecutorSettings::new_debug_mode(),
+            executor: None,
+            compile_result: None,
+
+            windows: Windows::new(),
+
+            dragged_asset: None,
+
+            logs: VecDeque::new(),
+
+            cache: Cache::new(),
+            requests: VecDeque::new(),
+        }
+    }
+
     pub fn get_layout_clone(&self) -> Layout
     {
         self.layout.clone()
