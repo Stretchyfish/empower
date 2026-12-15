@@ -9,7 +9,7 @@ pub fn show(ui: &mut egui::Ui, studio_context: &mut StudioContext, user_inputs: 
     let mut layout_mut = studio_context.get_layout_clone(); // This is a rather expensive call, but needed to maintain structure and handle borrower rules
 
     egui::CentralPanel::default()
-        .frame(egui::Frame::central_panel(&ui.style()).inner_margin(0.0))
+        .frame(egui::Frame::central_panel(ui.style()).inner_margin(0.0))
         .show_inside(ui, |ui| {
             egui_dock::DockArea::new(&mut layout_mut.docking_state)
                 .style({
@@ -82,7 +82,7 @@ impl egui_dock::TabViewer for TabViewer<'_> {
             ),
             Viewport::Empty { empty_viewport: _ } => {}
             Viewport::ImageViewer { image_asset_id } => viewport::image_viewer_viewport::show(
-                &image_asset_id,
+                image_asset_id,
                 ui,
                 self.studio_context,
                 &tab_name,

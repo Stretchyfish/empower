@@ -55,7 +55,7 @@ impl NodeGraph {
         node_graph
     }
 
-    pub fn from_json(node_graph_json: &String) -> Result<NodeGraph, serde_json::Error> {
+    pub fn from_json(node_graph_json: &str) -> Result<NodeGraph, serde_json::Error> {
         serde_json::from_str(node_graph_json)
     }
 
@@ -90,7 +90,7 @@ impl NodeGraph {
         let output_port_keys = self.add_ports(&node_key, output_port_definitions);
 
         let new_node = Node::new(
-            position.unwrap_or(egui::Pos2::default()),
+            position.unwrap_or_default(),
             input_port_keys.clone(),
             output_port_keys.clone(),
             node_kind,
@@ -141,7 +141,7 @@ impl NodeGraph {
             self.ports.insert(input_port_copy.key, input_port_copy);
 
             if self.connections_in.contains_key(input_port_key) {
-                let connection = self.connections_in.get(input_port_key).unwrap().clone();
+                let connection = *self.connections_in.get(input_port_key).unwrap();
                 let add_connection_result =
                     self.add_connection(&connection, &new_copied_input_port_key);
 
@@ -269,12 +269,12 @@ impl NodeGraph {
 
         for port_key in &input_ports_to_remove {
             node.input_port_keys.retain(|e| e != port_key);
-            self.ports.remove(&port_key);
+            self.ports.remove(port_key);
         }
 
         for port_key in &output_ports_to_remove {
             node.output_port_keys.retain(|e| e != port_key);
-            self.ports.remove(&port_key);
+            self.ports.remove(port_key);
         }
 
         for port_key in input_ports_to_remove {

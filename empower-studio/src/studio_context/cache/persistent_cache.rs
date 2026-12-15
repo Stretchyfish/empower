@@ -17,16 +17,13 @@ impl PersistentCache {
     pub fn add_previous_project(&mut self, project_path: PathBuf) {
         let mut project_index_to_remove = None;
         for (index, previous_project) in self.previous_projects.iter().enumerate() {
-            if previous_project.to_string_lossy().to_string()
-                == project_path.to_string_lossy().to_string()
-            {
+            if previous_project.to_string_lossy() == project_path.to_string_lossy() {
                 project_index_to_remove = Some(index);
             }
         }
 
-        if project_index_to_remove.is_some() {
-            self.previous_projects
-                .remove(project_index_to_remove.unwrap());
+        if let Some(index) = project_index_to_remove {
+            self.previous_projects.remove(index);
         }
 
         if self.previous_projects.len() > 10 {

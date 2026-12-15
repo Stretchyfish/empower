@@ -40,7 +40,7 @@ impl Executor {
             settings,
             window_manager: WindowManager::new(),
 
-            frames: Vec::from(vec![initial_frame]),
+            frames: vec![initial_frame],
         }
     }
 
@@ -341,16 +341,15 @@ impl Executor {
                     }
                 }
 
-                if self.settings.artificial_delay.is_some() {
+                if let Some(artificial_delay) = self.settings.artificial_delay {
                     match pointer.state {
                         InstructionPointerState::Sleeping(instant) => {
-                            pointer.state = InstructionPointerState::Sleeping(
-                                instant + self.settings.artificial_delay.unwrap(),
-                            );
+                            pointer.state =
+                                InstructionPointerState::Sleeping(instant + artificial_delay);
                         }
                         _ => {
                             pointer.state = InstructionPointerState::Sleeping(
-                                std::time::Instant::now() + self.settings.artificial_delay.unwrap(),
+                                std::time::Instant::now() + artificial_delay,
                             );
                         }
                     }
@@ -391,12 +390,8 @@ impl Executor {
 
                     let removed_pointer = frame.pointers.remove(pointer_index);
 
-                    if removed_pointer.parent.is_some() {
-                        frame
-                            .pointers
-                            .get_mut(removed_pointer.parent.unwrap())
-                            .unwrap()
-                            .active_children -= 1;
+                    if let Some(parent) = removed_pointer.parent {
+                        frame.pointers.get_mut(parent).unwrap().active_children -= 1;
                     }
 
                     if self.frames[frame_index].pointers.is_empty() {

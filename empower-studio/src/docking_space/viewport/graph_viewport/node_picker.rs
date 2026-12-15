@@ -139,19 +139,18 @@ impl NodePicker {
                     ui.group(|ui| {
                         // @TODO, in the future this should get changed to only appear like this when searching, otherwise they should be sorted into categories
                         for node_type in NODE_TYPES {
-                            if self.search_text.len() > 0 {
-                                if !(*node_type).name.contains(&self.search_text.to_lowercase()) {
-                                    continue;
-                                }
+                            if !self.search_text.is_empty()
+                                && !node_type.name.contains(&self.search_text.to_lowercase())
+                            {
+                                continue;
                             }
 
                             let mut current_node_is_selected = false;
-                            if self.highlighted_node_index.is_some() {
-                                if node_showed_number == self.highlighted_node_index.unwrap()
-                                // Cast to i32 to avoid subtrackt with overflow error
-                                {
-                                    current_node_is_selected = true;
-                                }
+                            if self.highlighted_node_index.is_some()
+                                && node_showed_number == self.highlighted_node_index.unwrap()
+                            // Cast to i32 to avoid subtrackt with overflow error
+                            {
+                                current_node_is_selected = true;
                             }
 
                             let button = egui::Button::new(node_type.name)
@@ -176,11 +175,10 @@ impl NodePicker {
                 });
         });
 
-        if self.highlighted_node_index.is_some() && node_showed_number != 0
         // important to check for 0 due to -1 later
+        if let Some(highlighted_index) = self.highlighted_node_index.as_mut()
+            && node_showed_number != 0
         {
-            let highlighted_index = self.highlighted_node_index.as_mut().unwrap();
-
             let clicked_up_arrow = ui.ctx().input(|i| i.key_pressed(egui::Key::ArrowUp));
             let clicked_down_arrow = ui.ctx().input(|i| i.key_pressed(egui::Key::ArrowDown));
 

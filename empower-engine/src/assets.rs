@@ -1,6 +1,6 @@
 use std::{
     collections::{HashMap, HashSet},
-    path::PathBuf,
+    path::{Path, PathBuf},
     str::FromStr,
 };
 
@@ -35,14 +35,14 @@ pub struct Assets {
 }
 
 impl Assets {
-    pub fn new(project_name: &String) -> Self {
+    pub fn new(project_name: &str) -> Self {
         let mut meta = HashMap::new();
 
         meta.insert(
             ROOT_FOLDER_ASSET_ID,
             AssetMeta {
                 id: ROOT_FOLDER_ASSET_ID,
-                name: project_name.clone(),
+                name: project_name.to_owned(),
                 parent: None,
                 kind: AssetKind::Folder,
             },
@@ -70,22 +70,19 @@ impl Assets {
     }
 
     pub fn rename_asset(&mut self, asset_id: &AssetId, new_name: &str) -> bool {
-        if !self.meta.contains_key(&asset_id) {
+        if !self.meta.contains_key(asset_id) {
             return false;
         }
 
-        let asset_meta = self.meta.get_mut(&asset_id).unwrap();
+        let asset_meta = self.meta.get_mut(asset_id).unwrap();
         asset_meta.name = new_name.to_string();
 
-        match asset_meta.kind {
-            AssetKind::NodeGraph => {
-                self.loaded_assets
-                    .loaded_node_graphs
-                    .get_mut(&asset_id)
-                    .unwrap()
-                    .name = new_name.to_string();
-            }
-            _ => {}
+        if asset_meta.kind == AssetKind::NodeGraph {
+            self.loaded_assets
+                .loaded_node_graphs
+                .get_mut(asset_id)
+                .unwrap()
+                .name = new_name.to_string();
         }
 
         // @TODO, this approach doesn't rename the files, which can cause problem laters
@@ -219,7 +216,7 @@ impl Assets {
         self.meta.keys().max().unwrap_or(&0) + 1
     }
 
-    pub fn save_assets(&mut self, project_location: &PathBuf) -> Result<(), String> {
+    pub fn save_assets(&mut self, project_location: &Path) -> Result<(), String> {
         let location = project_location.join("assets");
 
         let create_asset_directory_result = std::fs::create_dir(&location);
@@ -233,7 +230,7 @@ impl Assets {
         }
 
         for asset_id in &self.modified_assets {
-            let save_asset_result = self.save_asset(&asset_id, &location);
+            let save_asset_result = self.save_asset(asset_id, &location);
 
             if save_asset_result.is_err()
             // @TODO, in the future this should probably get changed, so even if it fails to save one asset, it can still save the rest
@@ -253,7 +250,7 @@ impl Assets {
     fn save_asset(
         &self,
         asset_id: &AssetId,
-        asset_directory_location: &PathBuf,
+        asset_directory_location: &Path,
     ) -> Result<(), String> {
         let asset_meta = self.meta.get(asset_id);
 
@@ -289,7 +286,7 @@ impl Assets {
                     return Err(format!(
                         "Unable to write to node graph with id: {}, cannot save due to {}",
                         asset_id,
-                        write_node_graph_result.err().unwrap().kind().to_string()
+                        write_node_graph_result.err().unwrap().kind()
                     ));
                 }
             }
@@ -322,7 +319,7 @@ impl Assets {
                     return Err(format!(
                         "Unable to save image with id: {}, because : {}",
                         asset_id,
-                        saving_image_result.err().unwrap().to_string()
+                        saving_image_result.err().unwrap()
                     ));
                 }
             }
@@ -336,7 +333,7 @@ impl Assets {
         if !path.exists() {
             return Err(format!(
                 "Cannot import asset with path path {}, because it doesn't exist",
-                path.to_string_lossy().to_string()
+                path.to_string_lossy()
             ));
         }
 
@@ -354,7 +351,7 @@ impl Assets {
         if asset_kind.is_none() {
             return Err(format!(
                 "Cannot import asset with path {}, because it is not compatible",
-                path.to_string_lossy().to_string()
+                path.to_string_lossy()
             ));
         }
 
@@ -386,7 +383,7 @@ impl Assets {
         if !asset_location.exists() {
             return Err(format!(
                 "Cannot load asset with path path {}, because it doesn't exist",
-                asset_location.to_string_lossy().to_string()
+                asset_location.to_string_lossy()
             ));
         }
 
@@ -397,7 +394,7 @@ impl Assets {
             .to_string(); // I believe this is safe, due to the exists check above
 
         if file_name.contains(".graph") {
-            let node_graph_file = std::fs::read_to_string(&asset_location);
+            let node_graph_file = std::fs::read_to_string(asset_location);
 
             if node_graph_file.is_err() {
                 return Err(format!(
@@ -421,7 +418,7 @@ impl Assets {
         }
 
         if file_name.contains(".png") {
-            let image = image::open(&asset_location);
+            let image = image::open(asset_location);
 
             if image.is_err() {
                 return Err(image.err().unwrap().to_string());
@@ -448,14 +445,14 @@ impl Assets {
         ))
     }
 
-    pub fn load_all_assets(&mut self, project_location: &PathBuf) -> Result<(), String> {
+    pub fn load_all_assets(&mut self, project_location: &Path) -> Result<(), String> {
         let asset_directory_location = project_location.join("assets");
         let asset_metas = self.meta.clone();
 
         for (_, meta) in asset_metas {
-            match meta.kind {
-                AssetKind::Folder => continue, // Special case currenly, might change in the future
-                _ => {}
+            // Special case currenly, might change in the future
+            if meta.kind == AssetKind::Folder {
+                continue;
             }
 
             let asset_location = asset_directory_location.join(meta.name.clone());
@@ -470,9 +467,9 @@ impl Assets {
     pub fn get_asset_global_path(
         &self,
         asset_id: &AssetId,
-        project_location: &PathBuf,
+        project_location: &Path,
     ) -> Result<PathBuf, &'static str> {
-        let mut global_path = project_location.clone();
+        let mut global_path = project_location.to_path_buf();
         let relative_path = self.get_asset_relative_path(asset_id)?;
         global_path.push(relative_path);
 
@@ -486,7 +483,7 @@ impl Assets {
 
         let mut asset_relative_path = PathBuf::new();
 
-        let mut next_asset_id = asset_id.clone();
+        let mut next_asset_id = *asset_id;
         while next_asset_id != ROOT_FOLDER_ASSET_ID {
             let asset_meta = self.meta.get(&next_asset_id);
 

@@ -24,7 +24,7 @@ pub fn show(
     terminal_viewport: &mut TerminalViewport,
     ui: &mut egui::Ui,
     studio_context: &mut StudioContext,
-    viewport_name: &String,
+    viewport_name: &str,
     _: &UserInputs,
 ) {
     let developer_mode = studio_context.get_settings().developer_mode;
@@ -40,7 +40,7 @@ pub fn show(
     ui.separator();
 
     egui::ScrollArea::vertical()
-        .id_salt(egui::Id::from(viewport_name.clone()))
+        .id_salt(egui::Id::from(viewport_name.to_owned()))
         .auto_shrink(false)
         .stick_to_bottom(true)
         .show(ui, |ui| {
@@ -61,10 +61,9 @@ impl TerminalViewport {
         if let Some(index_after_last_observed_output_value) =
             self.index_after_last_observed_output_value
         // This is to handle edgecase when same setup is executed twice
+            && cache.session.outputs.len() < index_after_last_observed_output_value
         {
-            if cache.session.outputs.len() < index_after_last_observed_output_value {
-                self.index_after_last_observed_output_value = None;
-            }
+            self.index_after_last_observed_output_value = None;
         }
 
         if cache.session.outputs.is_empty() {

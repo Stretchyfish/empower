@@ -71,8 +71,8 @@ pub trait NodeKind: NodeKindClone + NodeKindAny {
     fn output_port_definitions(&self) -> Vec<PortDefinition>;
     fn compile(
         &self,
-        input_register_addresses: &Vec<RegisterAddress>,
-        output_register_addresses: &Vec<RegisterAddress>,
+        input_register_addresses: &[RegisterAddress],
+        output_register_addresses: &[RegisterAddress],
         assets: &Assets,
         project_state: &ProjectState,
     ) -> Result<CompilePlan, String>;

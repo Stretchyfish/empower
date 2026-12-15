@@ -37,6 +37,12 @@ impl EmpowerStudioApplication {
     }
 }
 
+impl Default for EmpowerStudioApplication {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl eframe::App for EmpowerStudioApplication {
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         self.show_ui(ui);

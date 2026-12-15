@@ -137,6 +137,6 @@ impl DeveloperPanel {
 fn show_project_developer_panel(ui: &mut egui::Ui, project: &Project) {
     ui.collapsing("project", |ui| {
         ui.label(format!("name: {}", project.name));
-        ui.label(format!("state: {}", project.state.to_string()));
+        ui.label(format!("state: {}", project.state));
     });
 }

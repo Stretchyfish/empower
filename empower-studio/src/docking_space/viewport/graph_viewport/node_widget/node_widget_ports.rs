@@ -14,6 +14,7 @@ use super::layout::{
     PORT_FONT_SIZE as PORT_TEXT_FONT_SIZE, PORT_LABEL_PADDING as PORT_AND_TEXT_HORIZONTAL_BUFFER,
 };
 
+#[allow(clippy::too_many_arguments)]
 pub fn show(
     ui: &mut egui::Ui,
     node_position: &egui::Pos2,
@@ -49,23 +50,18 @@ pub fn show(
         });
     }
 
-    let type_text;
-    if !*developer_mode {
-        type_text = if port.value.is_some()
+    let type_text = if !*developer_mode {
         // @TODO, take a second look at this, should only ever fail when its exec port
-        {
-            port.value.as_ref().unwrap().type_string()
+        if let Some(value) = port.value.as_ref() {
+            value.type_string()
         } else if !port.compatability.is_empty() {
             port.compatability[0].type_string()
         } else {
             "".to_string()
-        };
+        }
     } else {
-        type_text = if port.value.is_some() {
-            port.value.as_ref().unwrap().type_string()
-                + " ("
-                + port.value.as_ref().unwrap().to_string().as_str()
-                + ")"
+        if let Some(value) = port.value.as_ref() {
+            value.type_string() + " (" + value.to_string().as_str() + ")"
         } else if !port.compatability.is_empty() {
             "undefined, will default to: ".to_string()
                 + port.compatability[0].type_string().as_str()
@@ -75,7 +71,7 @@ pub fn show(
         } else {
             "undefined".to_string()
         }
-    }
+    };
 
     let compatible_type_text: Vec<String> =
         port.compatability.iter().map(|e| e.type_string()).collect();
@@ -99,7 +95,7 @@ pub fn show(
 
     cached_port_positions.insert(*port_key, port_position); // @TODO, find a better way of handling these two caches
 
-    if !cached_editable_port_value.contains_key(&port_key) {
+    if !cached_editable_port_value.contains_key(port_key) {
         cached_editable_port_value.insert(*port_key, EditablePortValue::from(port));
     }
 
@@ -275,7 +271,7 @@ impl EditablePortValue {
     }
 }
 
-fn attempt_to_parse_text(text: &String, compatabilities: &Vec<Value>) -> Option<Value> {
+fn attempt_to_parse_text(text: &str, compatabilities: &Vec<Value>) -> Option<Value> {
     for value in compatabilities {
         match value {
             Value::Integer(_) => {
@@ -303,7 +299,7 @@ fn attempt_to_parse_text(text: &String, compatabilities: &Vec<Value>) -> Option<
     None
 }
 
-fn attempt_to_parse_two_box(text1: &String, text2: &String) -> Option<Value> {
+fn attempt_to_parse_two_box(text1: &str, text2: &str) -> Option<Value> {
     let parsed1 = text1.parse::<f32>();
 
     if parsed1.is_err() {
@@ -316,7 +312,7 @@ fn attempt_to_parse_two_box(text1: &String, text2: &String) -> Option<Value> {
         return None;
     }
 
-    return Some(Value::Point2d(parsed1.unwrap(), parsed2.unwrap()));
+    Some(Value::Point2d(parsed1.unwrap(), parsed2.unwrap()))
 }
 // Value::Integer( int ) => PortEdit::Text( int.to_string() ),
 // Value::Float( float ) => PortEdit::Text( float.to_string() ),

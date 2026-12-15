@@ -12,3 +12,9 @@ impl ExportSettings {
         }
     }
 }
+
+impl Default for ExportSettings {
+    fn default() -> Self {
+        Self::new()
+    }
+}

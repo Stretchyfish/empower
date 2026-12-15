@@ -30,8 +30,8 @@ impl NodeKind for MathGraphNode {
     }
     fn compile(
         &self,
-        input: &Vec<RegisterAddress>,
-        _: &Vec<RegisterAddress>,
+        input: &[RegisterAddress],
+        _: &[RegisterAddress],
         _: &Assets,
         _: &ProjectState,
     ) -> Result<CompilePlan, String> {

@@ -135,10 +135,8 @@ impl ContentBrowserViewport {
                 ui.label("/");
             }
 
-            if clicked_breadcrum_path_button.is_some() {
-                actions.push(ContentBrowserViewportAction::ChangeDirectory(
-                    clicked_breadcrum_path_button.as_ref().unwrap().clone(),
-                ));
+            if let Some(folder_id) = clicked_breadcrum_path_button {
+                actions.push(ContentBrowserViewportAction::ChangeDirectory(folder_id));
             }
         });
     }
@@ -174,14 +172,12 @@ impl ContentBrowserViewport {
                 });
             });
 
-            if self.hovered_asset.is_some() && hovered_asset == false {
+            if self.hovered_asset.is_some() && !hovered_asset {
                 actions.push(ContentBrowserViewportAction::NoLongerHoveringAssets);
             }
         });
 
-        if !ui.max_rect().contains(user_inputs.mouse_position) {
-            return;
-        }
+        if !ui.max_rect().contains(user_inputs.mouse_position) {}
     }
 
     fn show_asset(
@@ -301,7 +297,7 @@ impl ContentBrowserViewport {
     ) {
         if user_inputs.clicked_secondary_mouse_button {
             if self.quick_menu.is_none() {
-                self.quick_menu = Some(user_inputs.mouse_position.clone());
+                self.quick_menu = Some(user_inputs.mouse_position);
                 return;
             }
 
@@ -349,7 +345,6 @@ impl ContentBrowserViewport {
             && self.selected_asset.is_some()
         {
             self.selected_asset = None;
-            return;
         }
     }
 
@@ -458,37 +453,33 @@ impl ContentBrowserViewport {
                     self.quick_menu = None;
                 };
 
-                if self.selected_asset.is_some() {
-                    if ui
+                if let Some(selected_asset) = self.selected_asset
+                    && ui
                         .add(
                             egui::Button::new("rename file")
                                 .min_size(egui::Vec2 { x: 190.0, y: 20.0 }),
                         )
                         .clicked()
-                    {
-                        let asset_meta = studio_context
-                            .get_project()
-                            .assets
-                            .meta
-                            .get(self.selected_asset.as_ref().unwrap());
+                {
+                    let asset_meta = studio_context
+                        .get_project()
+                        .assets
+                        .meta
+                        .get(&selected_asset);
 
-                        if asset_meta.is_none() {
-                            studio_context
-                                .add_log(Log::warning("cannot get asset_meta and rename file"));
-                            return;
-                        }
+                    if asset_meta.is_none() {
+                        studio_context
+                            .add_log(Log::warning("cannot get asset_meta and rename file"));
+                        return;
+                    }
 
-                        actions.push(ContentBrowserViewportAction::RenamingFile(
-                            ViewportRenameState::new(
-                                asset_meta.unwrap().name.clone(),
-                                self.selected_asset.unwrap(),
-                            ),
-                        ));
+                    actions.push(ContentBrowserViewportAction::RenamingFile(
+                        ViewportRenameState::new(asset_meta.unwrap().name.clone(), selected_asset),
+                    ));
 
-                        // self.renaming_file = Some( ViewportRenameState::new( asset_meta.unwrap().name.clone(), self.selected_asset.unwrap() ));
-                        self.quick_menu = None;
-                    };
-                }
+                    // self.renaming_file = Some( ViewportRenameState::new( asset_meta.unwrap().name.clone(), self.selected_asset.unwrap() ));
+                    self.quick_menu = None;
+                };
             });
     }
 

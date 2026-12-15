@@ -33,7 +33,7 @@ fn main() -> Result<(), eframe::Error> {
         "empower studio",
         native_options,
         Box::new(|cc| {
-            egui_extras::install_image_loaders(&&cc.egui_ctx);
+            egui_extras::install_image_loaders(&cc.egui_ctx);
             Ok(Box::new(EmpowerStudioApplication::new()))
         }),
     )

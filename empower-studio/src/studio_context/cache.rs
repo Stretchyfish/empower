@@ -8,7 +8,7 @@ pub use persistent_cache::PersistentCache;
 mod session_cache;
 pub use session_cache::SessionCache;
 
-const CONFIG_CACHE_FILE_NAME: &'static str = "cache.json";
+const CONFIG_CACHE_FILE_NAME: &str = "cache.json";
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Cache {
@@ -34,10 +34,7 @@ impl Cache {
             Err(error) => match error.kind() {
                 std::io::ErrorKind::AlreadyExists => {}
                 _ => {
-                    panic!(
-                        "Failing to save cache because : {}",
-                        error.kind().to_string()
-                    );
+                    panic!("Failing to save cache because : {}", error.kind());
                 }
             },
         }
@@ -50,7 +47,7 @@ impl Cache {
         match save_cache_result {
             Ok(_) => {}
             Err(error) => {
-                println!("Error when saving cache : {}", error.kind().to_string());
+                println!("Error when saving cache : {}", error.kind());
             }
         }
     }
@@ -69,12 +66,18 @@ impl Cache {
                 match cache_json_result
                 {
                     Ok( cache ) => { return cache; },
-                    Err( error ) => { println!("Error when reading stored cache, using default instead, error: {}", error.to_string()); },
+                    Err( error ) => { println!("Error when reading stored cache, using default instead, error: {}", error); },
                 };
             },
-            Err( error ) => { println!("Error when reading stored cache, using default instead, error: {}", error.to_string()); },
+            Err( error ) => { println!("Error when reading stored cache, using default instead, error: {}", error); },
         };
 
+        Self::new()
+    }
+}
+
+impl Default for Cache {
+    fn default() -> Self {
         Self::new()
     }
 }

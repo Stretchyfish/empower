@@ -35,3 +35,9 @@ impl ExecutorSettings {
         self.artificial_delay = Some(std::time::Duration::from_secs_f32(delay));
     }
 }
+
+impl Default for ExecutorSettings {
+    fn default() -> Self {
+        Self::new()
+    }
+}

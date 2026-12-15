@@ -28,6 +28,12 @@ impl ImageNode {
     }
 }
 
+impl Default for ImageNode {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[typetag::serde]
 impl NodeKind for ImageNode {
     fn name(&self) -> &str {
@@ -56,8 +62,8 @@ impl NodeKind for ImageNode {
     }
     fn compile(
         &self,
-        _: &Vec<RegisterAddress>,
-        output: &Vec<RegisterAddress>,
+        _: &[RegisterAddress],
+        output: &[RegisterAddress],
         _: &Assets,
         _: &ProjectState,
     ) -> Result<CompilePlan, String> {

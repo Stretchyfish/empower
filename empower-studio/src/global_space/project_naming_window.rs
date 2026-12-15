@@ -67,7 +67,7 @@ impl ProjectNameWindow {
 
         self.show_project_location_dialog(studio_context);
 
-        let mut show_copy = self.show.clone();
+        let mut show_copy = self.show;
         egui::Window::new("New Project Panel")
             .collapsible(false)
             .resizable(false)
@@ -107,7 +107,7 @@ impl ProjectNameWindow {
                 }
             });
 
-        if show_copy == false {
+        if !show_copy {
             self.show = false;
         }
     }

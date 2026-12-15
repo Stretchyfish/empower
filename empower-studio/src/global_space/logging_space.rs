@@ -27,7 +27,7 @@ pub fn show(logs: &VecDeque<Log>, ui: &mut egui::Ui) {
         painter.text(
             egui::pos2(10.0, 80.0 + vertical_offset),
             egui::Align2::LEFT_TOP,
-            format!("{}", log.text),
+            log.text.to_string(),
             egui::FontId::monospace(14.0),
             log_color,
         );

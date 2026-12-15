@@ -25,6 +25,12 @@ impl ListNode {
     }
 }
 
+impl Default for ListNode {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[typetag::serde]
 impl NodeKind for ListNode {
     fn name(&self) -> &str {
@@ -71,8 +77,8 @@ impl NodeKind for ListNode {
     }
     fn compile(
         &self,
-        input: &Vec<RegisterAddress>,
-        output: &Vec<RegisterAddress>,
+        input: &[RegisterAddress],
+        output: &[RegisterAddress],
         _: &Assets,
         _: &ProjectState,
     ) -> Result<CompilePlan, String> {
@@ -83,7 +89,7 @@ impl NodeKind for ListNode {
         }
         Ok(CompilePlan {
             steps: vec![CompilePlanStep::Emit(Instruction::CreateList(
-                input.clone(),
+                input.to_vec(),
                 output[0],
             ))], // @TODO, this clone is potentially expensive, as all ports before should remain constant, this can likely be optimized
         })

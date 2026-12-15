@@ -22,6 +22,12 @@ impl AlphabetCounter {
             self.current_letter += 1;
         }
 
-        return char_to_return;
+        char_to_return
+    }
+}
+
+impl Default for AlphabetCounter {
+    fn default() -> Self {
+        Self::new()
     }
 }

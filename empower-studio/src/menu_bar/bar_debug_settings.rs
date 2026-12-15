@@ -13,10 +13,10 @@ pub fn show(ui: &mut egui::Ui, studio_context: &mut StudioContext) {
 
     let executor_settings = studio_context.get_executor_settings_mut();
 
-    let mut delay = if executor_settings.artificial_delay.is_none() {
-        0.0
+    let mut delay = if let Some(artificial_delay) = executor_settings.artificial_delay {
+        artificial_delay.as_secs_f32()
     } else {
-        executor_settings.artificial_delay.unwrap().as_secs_f32()
+        0.0
     };
 
     ui.add(egui::Slider::new(&mut delay, 0.0..=10.0).text("delay"));

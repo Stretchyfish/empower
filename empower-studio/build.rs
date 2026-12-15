@@ -34,7 +34,7 @@ fn main() {
             _ => {
                 panic!(
                     "cargo:warning=Error when creating resource directory: {}",
-                    error.kind().to_string()
+                    error.kind()
                 );
             }
         },
@@ -52,7 +52,7 @@ fn main() {
             _ => {
                 panic!(
                     "cargo:warning=Error when creating runtime directory: {}",
-                    error.kind().to_string()
+                    error.kind()
                 );
             }
         },
@@ -69,7 +69,7 @@ fn main() {
     if !runtime_original_location.exists() {
         println!(
             "cargo:warning=No runtime could be found at {}, make sure empower-application is build for exporting.",
-            runtime_original_location.to_string_lossy().to_string()
+            runtime_original_location.to_string_lossy()
         );
         return;
     }
@@ -101,10 +101,7 @@ fn main() {
                 println!("cargo:warning=Runtime not found");
             }
             _ => {
-                panic!(
-                    "cargo:warning=Error when copying runtime: {}",
-                    error.kind().to_string()
-                );
+                panic!("cargo:warning=Error when copying runtime: {}", error.kind());
             }
         },
     }

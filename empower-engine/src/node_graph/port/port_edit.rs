@@ -20,7 +20,7 @@ impl PortEdit {
     }
 }
 
-fn attempt_to_parse_text(text: &String, compatabilities: &Vec<Value>) -> Option<Value> {
+fn attempt_to_parse_text(text: &str, compatabilities: &Vec<Value>) -> Option<Value> {
     for value in compatabilities {
         match value {
             Value::Integer(_) => {
@@ -48,7 +48,7 @@ fn attempt_to_parse_text(text: &String, compatabilities: &Vec<Value>) -> Option<
     None
 }
 
-fn attempt_to_parse_two_box(text1: &String, text2: &String) -> Option<Value> {
+fn attempt_to_parse_two_box(text1: &str, text2: &str) -> Option<Value> {
     let parsed1 = text1.parse::<f32>();
 
     if parsed1.is_err() {
@@ -61,5 +61,5 @@ fn attempt_to_parse_two_box(text1: &String, text2: &String) -> Option<Value> {
         return None;
     }
 
-    return Some(Value::Point2d(parsed1.unwrap(), parsed2.unwrap()));
+    Some(Value::Point2d(parsed1.unwrap(), parsed2.unwrap()))
 }

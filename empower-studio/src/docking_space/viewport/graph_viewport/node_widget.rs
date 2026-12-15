@@ -16,6 +16,7 @@ pub use node_widget_ports::EditablePortValue;
 
 const PORT_SIZE: egui::Vec2 = egui::Vec2 { x: 50.0, y: 50.0 };
 
+#[allow(clippy::too_many_arguments)]
 pub fn show(
     ui: &mut egui::Ui,
     node_key: &NodeGraphKey,

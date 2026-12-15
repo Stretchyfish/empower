@@ -15,12 +15,12 @@ fn main() {
         Err(error) => {
             panic!(
                 "Error when loading graph: {}, at path: {}",
-                error.kind().to_string(),
-                program_path.to_string_lossy().to_string()
+                error.kind(),
+                program_path.to_string_lossy()
             );
         }
     }
 
     let program = Program::from_json(&program_string.unwrap()).unwrap();
-    let _ = runtime::run_gui(program);
+    runtime::run_gui(program);
 }

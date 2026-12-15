@@ -198,10 +198,11 @@ pub fn show(
 }
 
 impl GraphViewport {
+    #[allow(clippy::too_many_arguments)]
     fn show_canvas(
         &mut self,
         ui: &mut egui::Ui,
-        mut graph_viewport_actions: &mut VecDeque<GraphViewportAction>,
+        graph_viewport_actions: &mut VecDeque<GraphViewportAction>,
         node_graph: &mut NodeGraph,
         user_inputs: &UserInputs,
         cache: &mut Cache,
@@ -221,7 +222,7 @@ impl GraphViewport {
         let cached_port_positions = &mut cache.session.cached_port_positions;
         let cached_editable_port_values = &mut cache.session.cached_editable_port_value;
 
-        let mut scene_rect = self.scene_rect.clone(); // This is needed to avoid borrow issues
+        let mut scene_rect = self.scene_rect; // This is needed to avoid borrow issues
         egui::Scene::new()
             .zoom_range(0.01..=2.0)
             .drag_pan_buttons(drag_pan_button)
@@ -229,7 +230,7 @@ impl GraphViewport {
                 let mouse_scene_position =
                     self.screen_position_to_scene_position(&user_inputs.mouse_position, scene_ui);
                 self.node_picker
-                    .show(scene_ui, &mut graph_viewport_actions, mouse_scene_position);
+                    .show(scene_ui, graph_viewport_actions, mouse_scene_position);
                 if matches!(
                     graph_viewport_actions.back(),
                     Some(GraphViewportAction::PickNode { .. })
@@ -276,29 +277,23 @@ impl GraphViewport {
                         scene_ui,
                         connection.1,
                         connection.0,
-                        &node_graph,
+                        node_graph,
                         cached_port_positions,
                         developer_mode,
                     );
                 }
 
-                if cache.session.instruction_highlighted_nodes.is_some()
                 // @TODO, extract this like cache_port_positions
+                if let Some(node_address) = cache.session.instruction_highlighted_nodes.as_ref()
+                    && node_address.graph_id == self.graph_asset_id
                 {
-                    let node_address = cache
-                        .session
-                        .instruction_highlighted_nodes
-                        .as_ref()
-                        .unwrap();
-                    if node_address.graph_id == self.graph_asset_id {
-                        node_widget::highlight(
-                            scene_ui,
-                            &node_address.node_key,
-                            node_graph,
-                            egui::Color32::BLUE,
-                            &layouts[&node_address.node_key],
-                        );
-                    }
+                    node_widget::highlight(
+                        scene_ui,
+                        &node_address.node_key,
+                        node_graph,
+                        egui::Color32::BLUE,
+                        &layouts[&node_address.node_key],
+                    );
                 }
 
                 for highlighed_node_address in &cache.session.debug_highlighted_nodes {
@@ -325,22 +320,21 @@ impl GraphViewport {
                         );
                     }
 
-                    if self.area_select.is_some() {
-                        if self
+                    if self.area_select.is_some()
+                        && self
                             .area_select
                             .as_ref()
                             .unwrap()
                             .nodes_inside_rect
                             .contains(&node_key)
-                        {
-                            node_widget::highlight(
-                                scene_ui,
-                                &node_key,
-                                node_graph,
-                                egui::Color32::ORANGE,
-                                &layouts[&node_key],
-                            );
-                        }
+                    {
+                        node_widget::highlight(
+                            scene_ui,
+                            &node_key,
+                            node_graph,
+                            egui::Color32::ORANGE,
+                            &layouts[&node_key],
+                        );
                     }
 
                     node_widget::show(
@@ -348,8 +342,8 @@ impl GraphViewport {
                         &node_key,
                         &self.graph_asset_id,
                         node_graph,
-                        &viewport_name,
-                        &mut graph_viewport_actions,
+                        viewport_name,
+                        graph_viewport_actions,
                         &mut self.area_select,
                         cached_port_positions,
                         cached_editable_port_values,
@@ -359,19 +353,19 @@ impl GraphViewport {
                     );
                 }
 
-                if self.selected_port.is_some() {
+                if let Some(selected_port) = self.selected_port.as_ref() {
                     connection_widget::search_show(
                         scene_ui,
-                        self.selected_port.as_ref().unwrap(),
+                        selected_port,
                         node_graph,
                         &self.mouse_scene_position_last_frame,
                         cached_port_positions,
                     );
                 }
 
-                if self.area_select.is_some() {
+                if let Some(area_select) = self.area_select.as_ref() {
                     scene_ui.painter().rect_filled(
-                        self.area_select.as_ref().unwrap().rect,
+                        area_select.rect,
                         0.5,
                         egui::Color32::from_rgba_unmultiplied(255, 140, 0, 70),
                     );
@@ -386,15 +380,12 @@ impl GraphViewport {
                 }
 
                 let mouse_scene_position =
-                    self.screen_position_to_scene_position(&user_inputs.mouse_position, &scene_ui);
+                    self.screen_position_to_scene_position(&user_inputs.mouse_position, scene_ui);
                 self.mouse_scene_delta_last_frame =
                     mouse_scene_position - self.mouse_scene_position_last_frame;
                 self.mouse_scene_position_last_frame = mouse_scene_position;
 
-                self.process_canvas_background_user_inputs(
-                    user_inputs,
-                    &mut graph_viewport_actions,
-                );
+                self.process_canvas_background_user_inputs(user_inputs, graph_viewport_actions);
             });
 
         self.scene_rect = scene_rect;
@@ -424,7 +415,7 @@ impl GraphViewport {
         };
 
         for selected_node_key in &self.selected_nodes {
-            let node = node_graph.nodes.get_mut(&selected_node_key).unwrap();
+            let node = node_graph.nodes.get_mut(selected_node_key).unwrap();
             if snap_to_grid {
                 node.position = snap_position_to_grid(node.position) + movement;
             } else {
@@ -438,11 +429,10 @@ impl GraphViewport {
         scene_position: &egui::Pos2,
         ui: &egui::Ui,
     ) -> egui::Pos2 {
-        return ui
-            .ctx()
+        ui.ctx()
             .layer_transform_from_global(ui.painter().layer_id())
             .unwrap()
-            * *scene_position;
+            * *scene_position
     }
 
     fn process_canvas_background_user_inputs(
@@ -511,27 +501,24 @@ impl GraphViewport {
                 return;
             }
 
-            let node_kind: Box<dyn NodeKind>;
-            match asset_meta.kind {
-                AssetKind::NodeGraph => {
-                    node_kind = Box::new(SubGraphNode::from(
-                        asset_meta.id,
-                        &studio_context
-                            .get_project()
-                            .assets
-                            .get_node_graph(&asset_meta.id)
-                            .unwrap(),
-                    ))
-                }
-                AssetKind::Image => node_kind = Box::new(ImageNode::from(asset_meta.id)),
+            let node_kind: Box<dyn NodeKind> = match asset_meta.kind {
+                AssetKind::NodeGraph => Box::new(SubGraphNode::from(
+                    asset_meta.id,
+                    studio_context
+                        .get_project()
+                        .assets
+                        .get_node_graph(&asset_meta.id)
+                        .unwrap(),
+                )),
+                AssetKind::Image => Box::new(ImageNode::from(asset_meta.id)),
                 _ => {
                     studio_context.add_log(Log::info("cannot add this asset type to node graph"));
                     return;
                 }
-            }
+            };
 
             graph_viewport_actions.push_back(GraphViewportAction::AddNodeToGraph {
-                node_kind: node_kind,
+                node_kind,
                 position: Some(self.mouse_scene_position_last_frame),
             });
 
@@ -610,10 +597,10 @@ impl GraphViewport {
                 cache.session.cached_editable_port_value.remove(&port_key);
             }
 
-            if let Some(port_key) = self.selected_port {
-                if !graph.ports.contains_key(&port_key) {
-                    self.selected_port = None;
-                }
+            if let Some(port_key) = self.selected_port
+                && !graph.ports.contains_key(&port_key)
+            {
+                self.selected_port = None;
             }
         }
 
@@ -714,9 +701,8 @@ impl GraphViewport {
                     area_select.determine_area_select_rect(&self.mouse_scene_position_last_frame);
                 }
                 GraphViewportAction::StoppedDragSelecting => {
-                    if self.area_select.is_some() {
-                        self.selected_nodes =
-                            self.area_select.as_ref().unwrap().nodes_inside_rect.clone();
+                    if let Some(area_select) = self.area_select.as_ref() {
+                        self.selected_nodes = area_select.nodes_inside_rect.clone();
                     }
 
                     self.area_select = None;
@@ -913,8 +899,8 @@ fn get_port_color(port: &Port) -> egui::Color32 // @TODO, move this into its own
     match port.kind {
         PortKind::Execution => egui::Color32::WHITE,
         PortKind::Data => {
-            let value = if port.value.is_some() {
-                port.value.as_ref().unwrap()
+            let value = if let Some(value) = port.value.as_ref() {
+                value
             } else {
                 &port.compatability[0] // This should never be false
             };

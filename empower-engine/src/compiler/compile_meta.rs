@@ -17,3 +17,9 @@ impl CompileMeta {
         }
     }
 }
+
+impl Default for CompileMeta {
+    fn default() -> Self {
+        Self::new()
+    }
+}

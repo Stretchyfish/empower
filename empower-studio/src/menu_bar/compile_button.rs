@@ -114,8 +114,8 @@ pub fn show(ui: &mut egui::Ui, studio_context: &mut StudioContext) {
         });
     });
 
-    if potential_log.is_some() {
-        studio_context.add_log(potential_log.unwrap());
+    if let Some(log) = potential_log {
+        studio_context.add_log(log);
     }
 
     {

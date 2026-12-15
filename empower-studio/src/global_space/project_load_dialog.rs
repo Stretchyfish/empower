@@ -49,12 +49,11 @@ impl ProjectLoadDialog {
         }
 
         match task.take().unwrap().join() {
-            Ok(result) => match result {
-                Some(path) => {
+            Ok(result) => {
+                if let Some(path) = result {
                     studio_context.request_load_specific_project(path);
                 }
-                None => {}
-            },
+            }
             Err(_) => {
                 studio_context.add_log(Log::info("cannot read path"));
             }

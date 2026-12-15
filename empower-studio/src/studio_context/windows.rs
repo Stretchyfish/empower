@@ -22,3 +22,9 @@ impl Windows {
         }
     }
 }
+
+impl Default for Windows {
+    fn default() -> Self {
+        Self::new()
+    }
+}

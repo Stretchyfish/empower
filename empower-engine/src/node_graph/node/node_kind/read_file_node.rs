@@ -91,8 +91,8 @@ impl NodeKind for ReadFileNode {
     }
     fn compile(
         &self,
-        _: &Vec<RegisterAddress>,
-        output: &Vec<RegisterAddress>,
+        _: &[RegisterAddress],
+        output: &[RegisterAddress],
         assets: &Assets,
         project_state: &ProjectState,
     ) -> Result<CompilePlan, String> {

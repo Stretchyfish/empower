@@ -40,7 +40,7 @@ pub fn show(ui: &mut egui::Ui, studio_context: &mut StudioContext) {
             });
     }
 
-    if new_start_node_graph_id.is_some() {
-        project.entry_graph = new_start_node_graph_id.unwrap();
+    if let Some(graph_id) = new_start_node_graph_id {
+        project.entry_graph = graph_id;
     }
 }

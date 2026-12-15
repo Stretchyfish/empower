@@ -9,7 +9,7 @@ use crate::docking_space::{
 
 use super::CONFIG_DIRECTORY;
 
-const CONFIG_LAYOUT_FILE_NAME: &'static str = "layout.json";
+const CONFIG_LAYOUT_FILE_NAME: &str = "layout.json";
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Layout {
@@ -82,21 +82,13 @@ impl Layout {
     fn get_viewport_name(&self, new_viewport: &Viewport, assets: &Assets) -> String {
         let name = match new_viewport // @TODO, combine this with the adjust_viewport_name, to just get_viewport_name
         {
-            Viewport::Graph { graph_viewport } =>
-            {
-                let node_graph_name = if assets.meta.get(&graph_viewport.graph_asset_id).is_some()
-                {
-                    let name = assets.meta.get(&graph_viewport.graph_asset_id).unwrap().name.clone();
-
-                    String::from(name.rsplit_once(".").unwrap().0)
-                }
-                else
-                {
+            Viewport::Graph { graph_viewport } => {
+                if let Some(meta) = assets.meta.get(&graph_viewport.graph_asset_id) {
+                    String::from(meta.name.rsplit_once(".").unwrap().0)
+                } else {
                     String::from("graph_viewport")
-                };
-
-                node_graph_name
-            },
+                }
+            }
             Viewport::Terminal { terminal_viewport: _ } => "terminal viewport".to_string(),
             Viewport::ContentBrowser { content_browser_viewport: _ } => "content browser viewport".to_string(),
             Viewport::Empty { empty_viewport: _ } => "empty viewport".to_string(),
@@ -111,7 +103,7 @@ impl Layout {
             .count();
 
         if number_of_viewports_containing_the_name == 0 {
-            return String::from(name);
+            return name;
         }
 
         format!("{} ({})", name, number_of_viewports_containing_the_name)
@@ -169,26 +161,23 @@ impl Layout {
 
     pub fn add_or_focus_graph_viewport(&mut self, graph_id: AssetId, assets: &Assets) {
         for (viewport_name, viewport) in &self.viewports {
-            match viewport {
-                Viewport::Graph { graph_viewport } => {
-                    if graph_viewport.graph_asset_id == graph_id {
-                        let graph_viewport_index = self.docking_state.find_tab(&viewport_name);
+            if let Viewport::Graph { graph_viewport } = viewport
+                && graph_viewport.graph_asset_id == graph_id
+            {
+                let graph_viewport_index = self.docking_state.find_tab(viewport_name);
 
-                        if graph_viewport_index.is_none() {
-                            continue;
-                        }
-
-                        self.docking_state.remove_tab(egui_dock::TabPath {
-                            surface: graph_viewport_index.unwrap().surface,
-                            node: graph_viewport_index.unwrap().node,
-                            tab: graph_viewport_index.unwrap().tab,
-                        });
-                        self.docking_state
-                            .push_to_focused_leaf(viewport_name.clone());
-                        return;
-                    }
+                if graph_viewport_index.is_none() {
+                    continue;
                 }
-                _ => {}
+
+                self.docking_state.remove_tab(egui_dock::TabPath {
+                    surface: graph_viewport_index.unwrap().surface,
+                    node: graph_viewport_index.unwrap().node,
+                    tab: graph_viewport_index.unwrap().tab,
+                });
+                self.docking_state
+                    .push_to_focused_leaf(viewport_name.clone());
+                return;
             }
         }
 
@@ -210,10 +199,7 @@ impl Layout {
         match save_editor_state_result {
             Ok(_) => {}
             Err(error) => {
-                println!(
-                    "Error when saving editor state : {}",
-                    error.kind().to_string()
-                );
+                println!("Error when saving editor state : {}", error.kind());
             }
         }
     }
@@ -232,10 +218,10 @@ impl Layout {
                 match read_json_result
                 {
                     Ok( editor_state ) => { return editor_state; },
-                    Err( error ) => { println!("Error when reading stored layout, using default instead, error: {}", error.to_string()); },
+                    Err( error ) => { println!("Error when reading stored layout, using default instead, error: {}", error); },
                 };
             },
-            Err( error ) => { println!("Error when reading stored layout, using default instead, error: {}", error.to_string()); },
+            Err( error ) => { println!("Error when reading stored layout, using default instead, error: {}", error); },
         };
 
         Self::default_layout(assets)

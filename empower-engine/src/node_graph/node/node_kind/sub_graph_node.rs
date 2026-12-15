@@ -33,8 +33,8 @@ impl SubGraphNode {
     pub fn from(graph_id: AssetId, graph: &NodeGraph) -> Self {
         let start_node_output_ports = graph.get_node_output_ports(graph.start_node_key);
 
-        let end_node_input_ports = if graph.end_node_key.is_some() {
-            graph.get_node_input_ports(graph.end_node_key.unwrap())
+        let end_node_input_ports = if let Some(end_node_key) = graph.end_node_key {
+            graph.get_node_input_ports(end_node_key)
         } else {
             Vec::new()
         };
@@ -63,6 +63,12 @@ impl SubGraphNode {
             graph_start_node_output_port_definitions: start_node_output_definitions,
             graph_end_node_input_port_definitions: end_node_input_definitions,
         }
+    }
+}
+
+impl Default for SubGraphNode {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -96,8 +102,8 @@ impl NodeKind for SubGraphNode {
     }
     fn compile(
         &self,
-        _: &Vec<RegisterAddress>,
-        _: &Vec<RegisterAddress>,
+        _: &[RegisterAddress],
+        _: &[RegisterAddress],
         _: &Assets,
         _: &ProjectState,
     ) -> Result<CompilePlan, String> {

@@ -12,14 +12,12 @@ pub struct AssetMeta {
     pub kind: AssetKind,
 }
 
-impl AssetMeta {
-    pub fn to_string(&self) -> String {
-        format!(
+impl std::fmt::Display for AssetMeta {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
             "{}, {}, {:?}, {}",
-            self.id,
-            self.name,
-            self.parent,
-            self.kind.to_string()
+            self.id, self.name, self.parent, self.kind
         )
     }
 }

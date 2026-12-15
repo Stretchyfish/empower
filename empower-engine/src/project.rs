@@ -1,5 +1,8 @@
 use crate::assets::{ASSET_FOLDER_ASSET_ID, AssetId, AssetKind, Assets};
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 mod project_settings;
 use project_settings::ProjectSettings;
@@ -40,7 +43,7 @@ impl Project {
         Self {
             name: default_project_name,
             state: ProjectState::Temporary,
-            assets: assets,
+            assets,
             settings: ProjectSettings::new(),
             entry_graph: entry_graph_asset_id.expect("failed to create entry_graph"), // This should be safe in new projects
         }
@@ -65,19 +68,16 @@ impl Project {
                 self.state = ProjectState::Saved(create_project_directory_result.ok().unwrap());
             }
             ProjectState::Saved(path_buf) => {
-                if location.is_some() {
-                    let location = location.as_ref().unwrap();
-                    if path_buf != location {
-                        let create_project_directory_result =
-                            self.create_project_directory(location);
+                if let Some(location) = location.as_ref()
+                    && path_buf != location
+                {
+                    let create_project_directory_result = self.create_project_directory(location);
 
-                        if create_project_directory_result.is_err() {
-                            return Err(create_project_directory_result.err().unwrap());
-                        }
-
-                        self.state =
-                            ProjectState::Saved(create_project_directory_result.ok().unwrap());
+                    if create_project_directory_result.is_err() {
+                        return Err(create_project_directory_result.err().unwrap());
                     }
+
+                    self.state = ProjectState::Saved(create_project_directory_result.ok().unwrap());
                 }
             }
         }
@@ -98,11 +98,11 @@ impl Project {
         Ok(location.clone())
     }
 
-    fn create_project_directory(&self, location: &PathBuf) -> Result<PathBuf, String> {
+    fn create_project_directory(&self, location: &Path) -> Result<PathBuf, String> {
         if !location.is_dir() {
             return Err(format!(
                 "cannot save temporary project at path ({}), because its not a directory.",
-                location.to_string_lossy().to_string()
+                location.to_string_lossy()
             ));
         }
 
@@ -113,14 +113,14 @@ impl Project {
         if create_project_directory_result.is_err() {
             return Err(format!(
                 "Cannot create project directory: {}",
-                create_project_directory_result.err().unwrap().to_string()
+                create_project_directory_result.err().unwrap()
             ));
         }
 
         Ok(project_location)
     }
 
-    fn save_project_config_file(&self, location: &PathBuf) -> Result<(), String> {
+    fn save_project_config_file(&self, location: &Path) -> Result<(), String> {
         let project_config_location = location.join("project.json");
 
         let project_string_json = serde_json::to_string_pretty(&self).unwrap();
@@ -146,14 +146,14 @@ impl Project {
                             if created_project_json_file_results.is_err() {
                                 return Err(format!(
                                     "Cannot save project configuration due to error: {}",
-                                    created_project_json_file_results.err().unwrap().to_string()
+                                    created_project_json_file_results.err().unwrap()
                                 ));
                             }
                         }
                         _ => {
                             return Err(format!(
                                 "Cannot save project configuration due to error: {}",
-                                error_kind.to_string()
+                                error_kind
                             ));
                         }
                     }
@@ -167,18 +167,14 @@ impl Project {
         if write_project_config_result.is_err() {
             return Err(format!(
                 "Cannot save project configuration due to error: {}",
-                write_project_config_result
-                    .err()
-                    .unwrap()
-                    .kind()
-                    .to_string()
+                write_project_config_result.err().unwrap().kind()
             ));
         }
 
         Ok(())
     }
 
-    pub fn load(project_location: &PathBuf) -> Result<Self, String> {
+    pub fn load(project_location: &Path) -> Result<Self, String> {
         if !project_location.is_dir() {
             return Err(format!(
                 "Cannot load project at path: {}, is not a directory",
@@ -194,7 +190,7 @@ impl Project {
             return Err(format!(
                 "Cannot load project at path: {}, project config file cannot be read because: {}",
                 project_config_location.to_string_lossy(),
-                project_config_read_result.err().unwrap().to_string()
+                project_config_read_result.err().unwrap()
             ));
         }
 
@@ -210,8 +206,14 @@ impl Project {
             ));
         }
 
-        project.state = ProjectState::Saved(project_location.clone());
+        project.state = ProjectState::Saved(project_location.to_path_buf());
 
         Ok(project)
+    }
+}
+
+impl Default for Project {
+    fn default() -> Self {
+        Self::new()
     }
 }

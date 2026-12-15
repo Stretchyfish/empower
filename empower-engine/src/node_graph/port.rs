@@ -33,17 +33,15 @@ impl Port {
             Some(port_definition.compatability[0].clone())
         };
 
-        let port = Self {
+        Self {
             key,
             node_key,
             direction: port_definition.direction,
             kind: port_definition.kind,
             name: port_definition.name,
             compatability: port_definition.compatability,
-            value: value,
-        };
-
-        port
+            value,
+        }
     }
 
     pub fn to_port_definitions(&self) -> PortDefinition {
@@ -57,7 +55,7 @@ impl Port {
 
     pub fn compatible_with(&self, port: &Port) -> bool {
         match (self.kind, port.kind) {
-            (PortKind::Execution, PortKind::Execution) => return true,
+            (PortKind::Execution, PortKind::Execution) => true,
             (PortKind::Data, PortKind::Data) => {
                 self.compatability.iter().any(|from_possible_value| {
                     port.compatability.iter().any(|to_possible_value| {

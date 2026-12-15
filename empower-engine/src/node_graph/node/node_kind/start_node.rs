@@ -23,8 +23,8 @@ impl NodeKind for StartNode {
     }
     fn compile(
         &self,
-        _: &Vec<RegisterAddress>,
-        _: &Vec<RegisterAddress>,
+        _: &[RegisterAddress],
+        _: &[RegisterAddress],
         _: &Assets,
         _: &ProjectState,
     ) -> Result<CompilePlan, String> {

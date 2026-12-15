@@ -115,18 +115,17 @@ impl StudioContext {
     }
 
     pub fn request_new_viewport(&mut self, viewport: Viewport) {
-        self.requests
-            .push_back(Request::AddViewport { viewport: viewport });
+        self.requests.push_back(Request::AddViewport { viewport });
     }
 
     pub fn request_new_viewport_at_first_docking_leaf(&mut self, viewport: Viewport) {
         self.requests
-            .push_back(Request::AddViewportAtFirstLeaf { viewport: viewport });
+            .push_back(Request::AddViewportAtFirstLeaf { viewport });
     }
 
     pub fn request_add_or_focus_graph_viewport(&mut self, graph_id: AssetId) {
         self.requests
-            .push_back(Request::AddOrFocusGraphViewport { graph_id: graph_id });
+            .push_back(Request::AddOrFocusGraphViewport { graph_id });
     }
 
     fn save_studio(&mut self) {
@@ -136,10 +135,7 @@ impl StudioContext {
             Err(error) => match error.kind() {
                 std::io::ErrorKind::AlreadyExists => {}
                 _ => {
-                    panic!(
-                        "Failing to create config directory: {}",
-                        error.kind().to_string()
-                    );
+                    panic!("Failing to create config directory: {}", error.kind());
                 }
             },
         }
@@ -198,8 +194,8 @@ impl StudioContext {
     }
 
     pub fn is_executing(&self) -> bool {
-        if self.executor.is_some() {
-            return self.executor.as_ref().unwrap().is_running();
+        if let Some(executor) = self.executor.as_ref() {
+            return executor.is_running();
         }
 
         false
@@ -359,10 +355,10 @@ impl StudioContext {
                     Ok(_) => {
                         self.add_log(Log::news("project saved"));
 
-                        if path.is_some() {
-                            self.cache.persistent.add_previous_project(
-                                path.unwrap().join(self.project.name.clone()),
-                            );
+                        if let Some(path) = path {
+                            self.cache
+                                .persistent
+                                .add_previous_project(path.join(self.project.name.clone()));
                         }
                     }
                     Err(error) => {
@@ -450,5 +446,11 @@ impl StudioContext {
                 self.dragged_asset = None;
             }
         }
+    }
+}
+
+impl Default for StudioContext {
+    fn default() -> Self {
+        Self::new()
     }
 }

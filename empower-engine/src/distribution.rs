@@ -4,7 +4,7 @@ use once_cell::sync::Lazy;
 
 use crate::compiler::Program;
 
-pub static TEMP_PROJECT_LOCATION: Lazy<PathBuf> = Lazy::new(|| std::env::temp_dir());
+pub static TEMP_PROJECT_LOCATION: Lazy<PathBuf> = Lazy::new(std::env::temp_dir);
 
 #[derive(Clone)]
 pub struct ExportConfig {
@@ -34,6 +34,12 @@ impl ExportConfig {
     }
 }
 
+impl Default for ExportConfig {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub enum ApplicationType {
     Undefined,
@@ -41,13 +47,14 @@ pub enum ApplicationType {
     CLI,
 }
 
-impl ApplicationType {
-    pub fn to_string(&self) -> String {
-        match self {
-            ApplicationType::Undefined => String::from("Undefined"),
-            ApplicationType::Graphical => String::from("Graphical"),
-            ApplicationType::CLI => String::from("CLI"),
-        }
+impl std::fmt::Display for ApplicationType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let label = match self {
+            ApplicationType::Undefined => "Undefined",
+            ApplicationType::Graphical => "Graphical",
+            ApplicationType::CLI => "CLI",
+        };
+        f.write_str(label)
     }
 }
 
@@ -62,7 +69,7 @@ pub fn export(program: &Program, config: &ExportConfig) -> Result<(), &'static s
     if !platform_path.exists() {
         panic!(
             "Runtime when exporting doesn't exist: {}",
-            platform_path.to_string_lossy().to_string()
+            platform_path.to_string_lossy()
         );
     }
 
@@ -81,7 +88,7 @@ pub fn export(program: &Program, config: &ExportConfig) -> Result<(), &'static s
     match copy_runtime_result {
         Ok(_) => {}
         Err(error) => {
-            println!("Error when copying runtime: {}", error.to_string());
+            println!("Error when copying runtime: {}", error);
         }
     }
 
@@ -112,7 +119,7 @@ pub fn export(program: &Program, config: &ExportConfig) -> Result<(), &'static s
         Err(error) => {
             println!(
                 "Failed to rename exported executable due to error : {}",
-                error.kind().to_string()
+                error.kind()
             );
         }
     }
@@ -124,14 +131,14 @@ pub fn export(program: &Program, config: &ExportConfig) -> Result<(), &'static s
 
     match created_program_json_file_results {
         Ok(_) => println!("Created file succesfully"),
-        Err(error) => println!("Error, failed to create file: {}", error.kind().to_string()),
+        Err(error) => println!("Error, failed to create file: {}", error.kind()),
     }
 
     let saving_node_graph_file_results = std::fs::write(program_json_file_path, program_json);
 
     match saving_node_graph_file_results {
         Ok(_) => println!("Saved succesfully"),
-        Err(error) => println!("Error, failed to save : {}", error.kind().to_string()),
+        Err(error) => println!("Error, failed to save : {}", error.kind()),
     }
 
     Ok(())

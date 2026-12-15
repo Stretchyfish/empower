@@ -88,8 +88,8 @@ impl NodeKind for LoopNode {
     }
     fn compile(
         &self,
-        input: &Vec<RegisterAddress>,
-        output: &Vec<RegisterAddress>,
+        input: &[RegisterAddress],
+        output: &[RegisterAddress],
         _: &Assets,
         _: &ProjectState,
     ) -> Result<CompilePlan, String> {

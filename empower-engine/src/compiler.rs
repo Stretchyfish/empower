@@ -38,8 +38,8 @@ pub struct ProgramCompileMeta {
 }
 
 impl Program {
-    pub fn from_json(program_json: &String) -> Result<Program, serde_json::Error> {
-        serde_json::from_str(&program_json)
+    pub fn from_json(program_json: &str) -> Result<Program, serde_json::Error> {
+        serde_json::from_str(program_json)
     }
 
     pub fn to_json(&self) -> String {
@@ -58,6 +58,12 @@ impl CompileSettings {
 
     pub fn new_with_meta() -> Self {
         Self { traced: true }
+    }
+}
+
+impl Default for CompileSettings {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -132,9 +138,7 @@ pub fn compile_graph(
         &project.state,
     ); // This initiates the recursive process to compile the entire graph
 
-    if compile_chain_result.is_err() {
-        return Err(compile_chain_result.unwrap_err());
-    }
+    compile_chain_result?;
 
     compiled_graph_context.add_instruction(&node_graph.start_node_key, Instruction::Return);
 
@@ -162,16 +166,10 @@ fn compile_node_chain(
     project_state: &ProjectState,
 ) -> Result<(), String> {
     let other_node_to_compile_first =
-        check_if_node_needs_another_node_compiled_first(ctx, node_key, &node_graph);
+        check_if_node_needs_another_node_compiled_first(ctx, node_key, node_graph);
 
-    if other_node_to_compile_first.is_some() {
-        compile_node_chain(
-            ctx,
-            assets,
-            node_graph,
-            &other_node_to_compile_first.unwrap(),
-            project_state,
-        )?;
+    if let Some(other_node) = other_node_to_compile_first {
+        compile_node_chain(ctx, assets, node_graph, &other_node, project_state)?;
     }
 
     let (node, inputs, outputs) = node_graph
@@ -304,18 +302,15 @@ fn check_node_graph_compile_integrity(node_graph: &NodeGraph) -> Result<(), Stri
 fn detect_assets_to_preload(node_graph: &NodeGraph) -> Vec<AssetId> {
     let mut asset_to_load = Vec::new();
 
-    for (_, port) in &node_graph.ports {
+    for port in node_graph.ports.values() {
         if port.value.is_none() {
             continue;
         }
 
-        match port.value.as_ref().unwrap() {
-            Value::Image(assset_id) => {
-                if assset_id.is_some() {
-                    asset_to_load.push(assset_id.unwrap());
-                }
-            }
-            _ => {}
+        if let Value::Image(assset_id) = port.value.as_ref().unwrap()
+            && assset_id.is_some()
+        {
+            asset_to_load.push(assset_id.unwrap());
         }
     }
 
@@ -542,7 +537,7 @@ impl CompiledGraphContext {
     }
 
     pub fn get_latest_instruction_address(&self) -> InstructionAddress {
-        if self.instructions.len() == 0 {
+        if self.instructions.is_empty() {
             return 0;
         }
 
@@ -580,5 +575,11 @@ impl CompiledGraph {
             register_size: ctx.register_size,
             instructions: ctx.instructions,
         }
+    }
+}
+
+impl Default for CompiledGraph {
+    fn default() -> Self {
+        Self::new()
     }
 }

@@ -13,25 +13,22 @@ pub enum Value {
     List(Vec<Value>),
 }
 
-impl Value {
-    pub fn to_string(&self) -> String {
+impl std::fmt::Display for Value {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Value::Integer(integer) => integer.to_string(),
-            Value::Float(float) => format!("{:?}", float), // This is to use the Debug methods instead, an maintain decimal points for whole numbers
-            Value::Bool(boolean) => boolean.to_string(),
-            Value::Image(asset_id) => {
-                if asset_id.is_none() {
-                    "none".to_string()
-                } else {
-                    asset_id.unwrap().to_string()
-                }
-            }
-            Value::Point2d(x, y) => format!("[{},{}]", x, y),
-            Value::List(_) => "list".to_string(),
-            Value::Text(text) => text.clone(),
+            Value::Integer(integer) => write!(f, "{}", integer),
+            Value::Float(float) => write!(f, "{:?}", float), // This is to use the Debug methods instead, an maintain decimal points for whole numbers
+            Value::Bool(boolean) => write!(f, "{}", boolean),
+            Value::Image(Some(asset_id)) => write!(f, "{}", asset_id),
+            Value::Image(None) => f.write_str("none"),
+            Value::Point2d(x, y) => write!(f, "[{},{}]", x, y),
+            Value::List(_) => f.write_str("list"),
+            Value::Text(text) => f.write_str(text),
         }
     }
+}
 
+impl Value {
     pub fn type_string(&self) -> String {
         match self {
             Value::Integer(_) => "integer".to_string(),
@@ -44,8 +41,8 @@ impl Value {
         }
     }
 
-    pub fn from_type_string(type_string: &String) -> Option<Self> {
-        match type_string.as_str() {
+    pub fn from_type_string(type_string: &str) -> Option<Self> {
+        match type_string {
             "integer" => Some(Value::Integer(0)),
             "float" => Some(Value::Float(0.0)),
             "bool" => Some(Value::Bool(false)),

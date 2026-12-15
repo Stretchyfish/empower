@@ -28,49 +28,57 @@ pub enum Instruction {
     Join,
 }
 
-impl Instruction {
-    pub fn to_string(&self) -> String {
+impl std::fmt::Display for Instruction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Instruction::SetConst(register_address, value) => format!(
-                "SetConst ( r_addr: {}, value: {})",
-                register_address,
-                value.to_string()
-            ),
-            Instruction::Copy(from_register_address, to_register_address) => format!(
+            Instruction::SetConst(register_address, value) => {
+                write!(
+                    f,
+                    "SetConst ( r_addr: {}, value: {})",
+                    register_address, value
+                )
+            }
+            Instruction::Copy(from_register_address, to_register_address) => write!(
+                f,
                 "Copy ( r_addr: {}, r_addr: {})",
                 from_register_address, to_register_address
             ),
-            Instruction::CreateList(from_addresses_of_elements, to_register_address) => format!(
+            Instruction::CreateList(from_addresses_of_elements, to_register_address) => write!(
+                f,
                 "CreateList ( v_r_addr {:?}, r_addr: {})",
                 from_addresses_of_elements, to_register_address
             ),
             Instruction::Jump(instruction_address) => {
-                format!("Jump ( i_addr: {})", instruction_address)
+                write!(f, "Jump ( i_addr: {})", instruction_address)
             }
-            Instruction::JumpIfFalse(instruction_address, register_address) => format!(
+            Instruction::JumpIfFalse(instruction_address, register_address) => write!(
+                f,
                 "JumpIfFalse( i_addr: {}, i_addr: {})",
                 instruction_address, register_address
             ),
             Instruction::Print(register_address) => {
-                format!("Print ( r_addr: {})", register_address)
+                write!(f, "Print ( r_addr: {})", register_address)
             }
-            Instruction::Return => "Return".to_string(),
-            Instruction::Wait(register_address) => format!("Wait ( r_addr: {})", register_address),
+            Instruction::Return => f.write_str("Return"),
+            Instruction::Wait(register_address) => {
+                write!(f, "Wait ( r_addr: {})", register_address)
+            }
             Instruction::CallGraph(node_graph_id) => {
-                format!("CallGraph ( asse_id: {})", node_graph_id)
+                write!(f, "CallGraph ( asse_id: {})", node_graph_id)
             }
             Instruction::ShowImage(register_address) => {
-                format!("ShowImage( r_addr: {})", register_address)
+                write!(f, "ShowImage( r_addr: {})", register_address)
             }
             Instruction::ShowMathGraph(register_address) => {
-                format!("ShowMathGraph ( r_addr: {})", register_address)
+                write!(f, "ShowMathGraph ( r_addr: {})", register_address)
             }
             Instruction::Fork(instruction_address) => {
-                format!("Fork( i_addr: {})", instruction_address)
+                write!(f, "Fork( i_addr: {})", instruction_address)
             }
-            Instruction::Join => String::from("Join"),
+            Instruction::Join => f.write_str("Join"),
             Instruction::Add(result_register_address, register_address_1, register_address_2) => {
-                format!(
+                write!(
+                    f,
                     "Add ( r_addr: {}, r_addr: {}, r_addr: {})",
                     result_register_address, register_address_1, register_address_2
                 )
@@ -79,23 +87,30 @@ impl Instruction {
                 result_register_address,
                 register_address_1,
                 register_address_2,
-            ) => format!(
+            ) => write!(
+                f,
                 "Compare ( r_addr: {}, r_addr: {}, r_addr: {})",
                 result_register_address, register_address_1, register_address_2
             ),
-            Instruction::JumpIfTrue(instruction_address, register_address) => format!(
+            Instruction::JumpIfTrue(instruction_address, register_address) => write!(
+                f,
                 "JumpIfTrue( i_addr: {}, i_addr: {})",
                 instruction_address, register_address
             ),
-            Instruction::ReadFile(register_address, value) => format!(
-                "ReadFile( r_addr: {}, value: {})",
-                register_address,
-                value.to_string()
-            ),
-            Instruction::ReadAsset(register_address, asset_id) => format!(
-                "ReadAsset( r_addr: {}, asset_id: {})",
-                register_address, asset_id
-            ),
+            Instruction::ReadFile(register_address, value) => {
+                write!(
+                    f,
+                    "ReadFile( r_addr: {}, value: {})",
+                    register_address, value
+                )
+            }
+            Instruction::ReadAsset(register_address, asset_id) => {
+                write!(
+                    f,
+                    "ReadAsset( r_addr: {}, asset_id: {})",
+                    register_address, asset_id
+                )
+            }
         }
     }
 }

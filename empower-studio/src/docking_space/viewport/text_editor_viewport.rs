@@ -48,10 +48,10 @@ fn text_editor_hotbar(
         ui.label("Asset");
 
         let mut selected_name = "None";
-        if let Some(id) = active_asset_id {
-            if let Some(meta) = assets.meta.get(id) {
-                selected_name = &meta.name;
-            }
+        if let Some(id) = active_asset_id
+            && let Some(meta) = assets.meta.get(id)
+        {
+            selected_name = &meta.name;
         }
 
         egui::ComboBox::from_id_salt((viewport_title, "asset_selector"))

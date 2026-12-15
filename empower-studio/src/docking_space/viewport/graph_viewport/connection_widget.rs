@@ -16,7 +16,7 @@ fn connection_curve(
         [from, from + handle_offset, to - handle_offset, to],
         false,
         egui::Color32::TRANSPARENT,
-        egui::Stroke::new(10.0, color),
+        egui::Stroke::new(10.0_f32, color),
     )
 }
 
@@ -28,15 +28,14 @@ pub fn show(
     cached_port_position: &HashMap<NodeGraphKey, egui::Pos2>,
     developer_mode: &bool,
 ) {
-    if !cached_port_position.contains_key(&port_from)
-        || !cached_port_position.contains_key(&port_to)
+    if !cached_port_position.contains_key(port_from) || !cached_port_position.contains_key(port_to)
     // First time drawn, these values will not be there due to being drawn before node widget
     {
         return;
     }
 
-    let port_from_position = cached_port_position.get(&port_from).unwrap();
-    let port_to_position = cached_port_position.get(&port_to).unwrap();
+    let port_from_position = cached_port_position.get(port_from).unwrap();
+    let port_to_position = cached_port_position.get(port_to).unwrap();
 
     let connection_color = get_port_color(node_graph.ports.get(port_from).unwrap());
 

@@ -20,3 +20,9 @@ impl ExecutorOutput {
         }
     }
 }
+
+impl Default for ExecutorOutput {
+    fn default() -> Self {
+        Self::new()
+    }
+}

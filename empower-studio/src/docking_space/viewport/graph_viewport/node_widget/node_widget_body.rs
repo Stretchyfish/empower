@@ -20,6 +20,7 @@ use super::layout::{NodeLayout, SETTING_ROW_HEIGHT};
 const NODE_EDIT_GAP: f32 = 10.0;
 const NODE_EDIT_AND_LABEL_BUFFER: f32 = 20.0;
 
+#[allow(clippy::too_many_arguments)]
 pub fn show(
     ui: &mut egui::Ui,
     node_key: &NodeGraphKey,
@@ -84,6 +85,7 @@ pub fn show(
     );
 }
 
+#[allow(clippy::too_many_arguments)]
 fn show_settings(
     ui: &mut egui::Ui,
     node_key: &NodeGraphKey,
@@ -127,6 +129,7 @@ fn show_settings(
     settings_height
 }
 
+#[allow(clippy::too_many_arguments)]
 fn show_setting(
     ui: &mut egui::Ui,
     setting: SettingsKind<'_>,
@@ -182,11 +185,10 @@ fn show_setting(
             if row_ui
                 .add_sized([button_width, 40.0], egui::Button::new("select"))
                 .clicked()
+                && let Some(path) = FileDialog::new().set_title("select file").pick_file()
             {
-                if let Some(path) = FileDialog::new().set_title("select file").pick_file() {
-                    *value = path.to_string_lossy().to_string();
-                    changed = true;
-                }
+                *value = path.to_string_lossy().to_string();
+                changed = true;
             }
 
             changed

@@ -49,8 +49,8 @@ impl AssetImportDialog {
         }
 
         match task.take().unwrap().join() {
-            Ok(result) => match result {
-                Some(path) => {
+            Ok(result) => {
+                if let Some(path) = result {
                     let import_asset_result =
                         studio_context.get_project_mut().assets.import_asset(&path);
 
@@ -61,8 +61,7 @@ impl AssetImportDialog {
                         }
                     }
                 }
-                None => {}
-            },
+            }
             Err(_) => {
                 studio_context.add_log(Log::info("cannot read path"));
             }
