@@ -9,84 +9,85 @@ use super::GraphViewportAction;
 use super::super::get_port_color;
 
 use super::PORT_SIZE;
-use super::layout::{NodeLayout, PORT_FONT_SIZE as PORT_TEXT_FONT_SIZE, PORT_LABEL_PADDING as PORT_AND_TEXT_HORIZONTAL_BUFFER, EDIT_GAP as TEXT_AND_EDIT_HORIZONTAL_BUFFER, EDIT_WIDTH as INTEGER_EDIT_BOX_LENGTH};
+use super::layout::{
+    EDIT_GAP as TEXT_AND_EDIT_HORIZONTAL_BUFFER, EDIT_WIDTH as INTEGER_EDIT_BOX_LENGTH, NodeLayout,
+    PORT_FONT_SIZE as PORT_TEXT_FONT_SIZE, PORT_LABEL_PADDING as PORT_AND_TEXT_HORIZONTAL_BUFFER,
+};
 
 pub fn show(
-            ui: &mut egui::Ui, 
-            node_position: &egui::Pos2,
-            port_key: &NodeGraphKey,
-            port: &Port,
-            port_index: usize,
-            port_has_connection: &bool,
-            graph_viewport_title: &String, 
-            graph_viewport_action: &mut VecDeque<GraphViewportAction>,
-            layout: &NodeLayout,
-            cached_port_positions: &mut HashMap<NodeGraphKey, egui::Pos2>,
-            cached_editable_port_value: &mut HashMap<NodeGraphKey, EditablePortValue>,
-            developer_mode: &bool,
-)
-{
+    ui: &mut egui::Ui,
+    node_position: &egui::Pos2,
+    port_key: &NodeGraphKey,
+    port: &Port,
+    port_index: usize,
+    port_has_connection: &bool,
+    graph_viewport_title: &String,
+    graph_viewport_action: &mut VecDeque<GraphViewportAction>,
+    layout: &NodeLayout,
+    cached_port_positions: &mut HashMap<NodeGraphKey, egui::Pos2>,
+    cached_editable_port_value: &mut HashMap<NodeGraphKey, EditablePortValue>,
+    developer_mode: &bool,
+) {
     let port_position = *node_position + layout.port_offset(port.direction, port_index);
     let port_rect = egui::Rect::from_center_size(port_position, PORT_SIZE);
 
-    let port_response = ui.interact(port_rect, egui::Id::from( graph_viewport_title.to_owned() + "_port_" + port_key.to_string().as_str()), egui::Sense::click_and_drag());
+    let port_response = ui.interact(
+        port_rect,
+        egui::Id::from(graph_viewport_title.to_owned() + "_port_" + port_key.to_string().as_str()),
+        egui::Sense::click_and_drag(),
+    );
 
-    if port_response.drag_started()
-    {
-        graph_viewport_action.push_back( GraphViewportAction::ClickedPort { port_key: *port_key });
+    if port_response.drag_started() {
+        graph_viewport_action.push_back(GraphViewportAction::ClickedPort {
+            port_key: *port_key,
+        });
     }
 
-    if port_response.clicked()
-    {
-        graph_viewport_action.push_back( GraphViewportAction::ClickedPort { port_key: *port_key });
+    if port_response.clicked() {
+        graph_viewport_action.push_back(GraphViewportAction::ClickedPort {
+            port_key: *port_key,
+        });
     }
 
-    let type_text; 
-    if !*developer_mode
-    {
-        type_text = if port.value.is_some() // @TODO, take a second look at this, should only ever fail when its exec port
+    let type_text;
+    if !*developer_mode {
+        type_text = if port.value.is_some()
+        // @TODO, take a second look at this, should only ever fail when its exec port
         {
             port.value.as_ref().unwrap().type_string()
-        }
-        else if !port.compatability.is_empty() {
+        } else if !port.compatability.is_empty() {
             port.compatability[0].type_string()
-        }
-        else
-        {
+        } else {
             "".to_string()
         };
-    }
-    else
-    {
-        type_text = if port.value.is_some()
-        {
-            port.value.as_ref().unwrap().type_string() + " (" + port.value.as_ref().unwrap().to_string().as_str() + ")"
-        }
-        else if !port.compatability.is_empty()
-        {
-            "undefined, will default to: ".to_string() + port.compatability[0].type_string().as_str() + " (" + port.compatability[0].to_string().as_str() + ")"
-        }
-        else
-        {
+    } else {
+        type_text = if port.value.is_some() {
+            port.value.as_ref().unwrap().type_string()
+                + " ("
+                + port.value.as_ref().unwrap().to_string().as_str()
+                + ")"
+        } else if !port.compatability.is_empty() {
+            "undefined, will default to: ".to_string()
+                + port.compatability[0].type_string().as_str()
+                + " ("
+                + port.compatability[0].to_string().as_str()
+                + ")"
+        } else {
             "undefined".to_string()
         }
     }
 
-    let compatible_type_text: Vec<String> = port.compatability.iter().map(|e| e.type_string()).collect();
+    let compatible_type_text: Vec<String> =
+        port.compatability.iter().map(|e| e.type_string()).collect();
 
-    port_response.on_hover_text( format!("{} : {:?}", type_text, compatible_type_text ));
+    port_response.on_hover_text(format!("{} : {:?}", type_text, compatible_type_text));
 
     let port_color = get_port_color(port);
 
-    ui.painter().circle(
-        port_position,
-        25.0,
-        port_color,
-        egui::Stroke::NONE,
-    );
+    ui.painter()
+        .circle(port_position, 25.0, port_color, egui::Stroke::NONE);
 
-    if *developer_mode
-    {
+    if *developer_mode {
         ui.painter().text(
             port_position,
             egui::Align2::CENTER_CENTER,
@@ -98,87 +99,116 @@ pub fn show(
 
     cached_port_positions.insert(*port_key, port_position); // @TODO, find a better way of handling these two caches
 
-    if !cached_editable_port_value.contains_key(&port_key)
-    {
-        cached_editable_port_value.insert(*port_key, EditablePortValue::from(port) );
+    if !cached_editable_port_value.contains_key(&port_key) {
+        cached_editable_port_value.insert(*port_key, EditablePortValue::from(port));
     }
 
-    let port_text_position = port_position + egui::Vec2 { x: if port.direction == PortDirection::Input { PORT_AND_TEXT_HORIZONTAL_BUFFER } else { -PORT_AND_TEXT_HORIZONTAL_BUFFER }, y: 0.0 };
+    let port_text_position = port_position
+        + egui::Vec2 {
+            x: if port.direction == PortDirection::Input {
+                PORT_AND_TEXT_HORIZONTAL_BUFFER
+            } else {
+                -PORT_AND_TEXT_HORIZONTAL_BUFFER
+            },
+            y: 0.0,
+        };
 
     let painted_text = ui.painter().text(
         port_text_position,
-        if port.direction == PortDirection::Input { egui::Align2::LEFT_CENTER } else { egui::Align2::RIGHT_CENTER },
+        if port.direction == PortDirection::Input {
+            egui::Align2::LEFT_CENTER
+        } else {
+            egui::Align2::RIGHT_CENTER
+        },
         &port.name,
         egui::FontId::proportional(PORT_TEXT_FONT_SIZE),
         egui::Color32::WHITE,
     );
 
-    if port.kind == PortKind::Execution
-    {
+    if port.kind == PortKind::Execution {
         return;
     }
 
-    if port.direction == PortDirection::Output
-    {
+    if port.direction == PortDirection::Output {
         return;
     }
 
-    if *port_has_connection // This only ever applies to the input ports
+    if *port_has_connection
+    // This only ever applies to the input ports
     {
         return;
     }
 
     let painted_text_size = painted_text.size();
-    let port_edit_position = port_text_position + egui::Vec2 { x: painted_text_size.x + TEXT_AND_EDIT_HORIZONTAL_BUFFER, y: - painted_text_size.y / 2.0 };
+    let port_edit_position = port_text_position
+        + egui::Vec2 {
+            x: painted_text_size.x + TEXT_AND_EDIT_HORIZONTAL_BUFFER,
+            y: -painted_text_size.y / 2.0,
+        };
 
-    let text_edit_color = if port.value.is_some() { egui::Color32::WHITE } else { egui::Color32::RED };
+    let text_edit_color = if port.value.is_some() {
+        egui::Color32::WHITE
+    } else {
+        egui::Color32::RED
+    };
 
-    let editable_port_value = cached_editable_port_value.get_mut( port_key ).unwrap(); // Safe due to above checks
+    let editable_port_value = cached_editable_port_value.get_mut(port_key).unwrap(); // Safe due to above checks
 
-    let editable_value_was_changed = match editable_port_value
-    {
+    let editable_value_was_changed = match editable_port_value {
         EditablePortValue::None => false,
-        EditablePortValue::TextBox( text ) =>
-        {
-            let port_edit_box_size = egui::Vec2{ x: INTEGER_EDIT_BOX_LENGTH, y: painted_text_size.y };
-            let input_port_value_box_rect = egui::Rect::from_min_size(port_edit_position, port_edit_box_size);
+        EditablePortValue::TextBox(text) => {
+            let port_edit_box_size = egui::Vec2 {
+                x: INTEGER_EDIT_BOX_LENGTH,
+                y: painted_text_size.y,
+            };
+            let input_port_value_box_rect =
+                egui::Rect::from_min_size(port_edit_position, port_edit_box_size);
 
             let text_edit = egui::TextEdit::singleline(text)
-            // .char_limit(5)
-            .font(egui::FontId::proportional(35.0))
-            // .interactive(!port_has_connection)
-            .text_color(text_edit_color)
-            .background_color(egui::Color32::BLACK);
+                // .char_limit(5)
+                .font(egui::FontId::proportional(35.0))
+                // .interactive(!port_has_connection)
+                .text_color(text_edit_color)
+                .background_color(egui::Color32::BLACK);
 
             let response = ui.put(input_port_value_box_rect, text_edit);
             response.changed()
-        },
-        EditablePortValue::CheckBox( toggle ) =>
-        {
+        }
+        EditablePortValue::CheckBox(toggle) => {
             let size = super::layout::checkbox_size(ui);
             let center = egui::pos2(port_edit_position.x + size.x / 2.0, port_position.y);
             let rect = egui::Rect::from_center_size(center, size);
             ui.put(rect, egui::Checkbox::without_text(toggle)).changed()
-        },
-        EditablePortValue::TwoBox( text1, text2 ) =>
-        {
-            let port_value_box_size = egui::Vec2{ x: 50.0, y: painted_text_size.y };
+        }
+        EditablePortValue::TwoBox(text1, text2) => {
+            let port_value_box_size = egui::Vec2 {
+                x: 50.0,
+                y: painted_text_size.y,
+            };
 
             let mut box_one_changed = false;
             let mut box_two_changed = false;
-            ui.horizontal(|ui|
-            {
-                let text_edit = egui::TextEdit::singleline(text1).font(egui::FontId::proportional(35.0));
-                box_one_changed = ui.put(
-                    egui::Rect::from_min_size(port_edit_position, port_value_box_size),
-                    text_edit
-                ).changed();
+            ui.horizontal(|ui| {
+                let text_edit =
+                    egui::TextEdit::singleline(text1).font(egui::FontId::proportional(35.0));
+                box_one_changed = ui
+                    .put(
+                        egui::Rect::from_min_size(port_edit_position, port_value_box_size),
+                        text_edit,
+                    )
+                    .changed();
 
-                let text_edit = egui::TextEdit::singleline(text2).font(egui::FontId::proportional(35.0));
-                box_two_changed = ui.put(
-                    egui::Rect::from_min_size(port_edit_position + egui::Vec2 { x: 60.0, y: 0.0 }, port_value_box_size),
-                    text_edit
-                ).changed();
+                let text_edit =
+                    egui::TextEdit::singleline(text2).font(egui::FontId::proportional(35.0));
+                box_two_changed = ui
+                    .put(
+                        egui::Rect::from_min_size(
+                            port_edit_position + egui::Vec2 { x: 60.0, y: 0.0 },
+                            port_value_box_size,
+                        ),
+                        text_edit,
+                    )
+                    .changed();
 
                 // let text_edit = egui::TextEdit::singleline(to).font(egui::FontId::proportional(35.0));
                 // ui.put(
@@ -187,12 +217,13 @@ pub fn show(
             });
 
             box_one_changed || box_two_changed
-        },
+        }
     };
 
-    if editable_value_was_changed 
-    {
-        graph_viewport_action.push_back( GraphViewportAction::PortEditWasChanged { port_key: *port_key } );
+    if editable_value_was_changed {
+        graph_viewport_action.push_back(GraphViewportAction::PortEditWasChanged {
+            port_key: *port_key,
+        });
     }
 
     // let edit_width = match port.edit
@@ -204,74 +235,67 @@ pub fn show(
 }
 
 #[derive(Clone, Default)]
-pub enum EditablePortValue
-{
-    #[default] None,
+pub enum EditablePortValue {
+    #[default]
+    None,
     TextBox(String),
     CheckBox(bool),
     TwoBox(String, String),
 }
 
-impl EditablePortValue
-{
-    pub fn from(port: &Port) -> Self
-    {
-        let value = if port.compatability.is_empty() { None } else { Some( port.compatability[0].clone() ) };
+impl EditablePortValue {
+    pub fn from(port: &Port) -> Self {
+        let value = if port.compatability.is_empty() {
+            None
+        } else {
+            Some(port.compatability[0].clone())
+        };
 
-        match &value
-        {
+        match &value {
             None => EditablePortValue::None,
-            Some( actual_value ) => match actual_value 
-            {
-                Value::Integer( int ) => EditablePortValue::TextBox( int.to_string() ),
-                Value::Float( int ) => EditablePortValue::TextBox( int.to_string() ),
-                Value::Bool( boolean ) => EditablePortValue::CheckBox( *boolean ),
-                Value::Point2d( float1, float2 ) => EditablePortValue::TwoBox( float1.to_string(), float2.to_string() ), 
+            Some(actual_value) => match actual_value {
+                Value::Integer(int) => EditablePortValue::TextBox(int.to_string()),
+                Value::Float(int) => EditablePortValue::TextBox(int.to_string()),
+                Value::Bool(boolean) => EditablePortValue::CheckBox(*boolean),
+                Value::Point2d(float1, float2) => {
+                    EditablePortValue::TwoBox(float1.to_string(), float2.to_string())
+                }
                 _ => EditablePortValue::None,
             },
         }
     }
 
-    pub fn attempt_to_convert_to_value(&self, compatabilities: &Vec<Value>) -> Option<Value>
-    {
-        match &self
-        {
+    pub fn attempt_to_convert_to_value(&self, compatabilities: &Vec<Value>) -> Option<Value> {
+        match &self {
             EditablePortValue::None => None,
-            EditablePortValue::TextBox( text ) => attempt_to_parse_text(text, compatabilities),
-            EditablePortValue::CheckBox( toggle ) => Some( Value::Bool( *toggle ) ),
-            EditablePortValue::TwoBox( text1, text2 ) => attempt_to_parse_two_box(text1, text2),
+            EditablePortValue::TextBox(text) => attempt_to_parse_text(text, compatabilities),
+            EditablePortValue::CheckBox(toggle) => Some(Value::Bool(*toggle)),
+            EditablePortValue::TwoBox(text1, text2) => attempt_to_parse_two_box(text1, text2),
         }
     }
 }
 
-fn attempt_to_parse_text(text: &String, compatabilities: &Vec<Value>) -> Option<Value>
-{
-    for value in compatabilities
-    {
-        match value
-        {
-            Value::Integer(_) =>
-            {
+fn attempt_to_parse_text(text: &String, compatabilities: &Vec<Value>) -> Option<Value> {
+    for value in compatabilities {
+        match value {
+            Value::Integer(_) => {
                 let parsed = text.parse::<i32>();
 
-                if parsed.is_err()
-                {
+                if parsed.is_err() {
                     continue;
                 }
 
-                return Some( Value::Integer( parsed.unwrap() ) );
-            },
-            Value::Float(_) =>
-            {
+                return Some(Value::Integer(parsed.unwrap()));
+            }
+            Value::Float(_) => {
                 let parsed = text.parse::<f32>();
 
-                if parsed.is_err()
-                {
+                if parsed.is_err() {
                     continue;
                 }
 
-                return Some( Value::Float( parsed.unwrap() ) );
-            },
+                return Some(Value::Float(parsed.unwrap()));
+            }
             _ => todo!(),
         }
     }
@@ -279,27 +303,24 @@ fn attempt_to_parse_text(text: &String, compatabilities: &Vec<Value>) -> Option<
     None
 }
 
-fn attempt_to_parse_two_box(text1: &String, text2: &String) -> Option<Value>
-{
+fn attempt_to_parse_two_box(text1: &String, text2: &String) -> Option<Value> {
     let parsed1 = text1.parse::<f32>();
 
-    if parsed1.is_err()
-    {
+    if parsed1.is_err() {
         return None;
     }
 
     let parsed2 = text2.parse::<f32>();
 
-    if parsed2.is_err()
-    {
+    if parsed2.is_err() {
         return None;
     }
 
-    return Some( Value::Point2d( parsed1.unwrap(), parsed2.unwrap() ) );
+    return Some(Value::Point2d(parsed1.unwrap(), parsed2.unwrap()));
 }
-                // Value::Integer( int ) => PortEdit::Text( int.to_string() ),
-                // Value::Float( float ) => PortEdit::Text( float.to_string() ),
-                // Value::Bool( boolean ) => PortEdit::CheckBox( *boolean ),
-                // Value::Image( _ ) => PortEdit::None,
-                // Value::Point2d( x, y ) => PortEdit::TwoBox( x.to_string(), y.to_string() ),
-                // Value::List( _ ) => PortEdit::None,
+// Value::Integer( int ) => PortEdit::Text( int.to_string() ),
+// Value::Float( float ) => PortEdit::Text( float.to_string() ),
+// Value::Bool( boolean ) => PortEdit::CheckBox( *boolean ),
+// Value::Image( _ ) => PortEdit::None,
+// Value::Point2d( x, y ) => PortEdit::TwoBox( x.to_string(), y.to_string() ),
+// Value::List( _ ) => PortEdit::None,

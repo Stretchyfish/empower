@@ -6,17 +6,13 @@ pub type InstructionGraphTraces = HashMap<InstructionAddress, NodeGraphKey>;
 pub type InstructionTraces = HashMap<AssetId, InstructionGraphTraces>;
 
 #[derive(Clone)]
-pub struct CompileMeta
-{
+pub struct CompileMeta {
     pub trace: InstructionTraces,
 }
 
-impl CompileMeta
-{
-    pub fn new() -> Self
-    {
-        Self
-        {
+impl CompileMeta {
+    pub fn new() -> Self {
+        Self {
             trace: HashMap::new(),
         }
     }

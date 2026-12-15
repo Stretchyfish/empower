@@ -1,7 +1,12 @@
 use std::any::Any;
 
 use super::SettingsKind;
-use crate::{assets::Assets, compiler::{CompilePlan, RegisterAddress}, node_graph::port::PortDefinition, project::ProjectState};
+use crate::{
+    assets::Assets,
+    compiler::{CompilePlan, RegisterAddress},
+    node_graph::port::PortDefinition,
+    project::ProjectState,
+};
 
 mod start_node;
 pub use start_node::StartNode;
@@ -26,45 +31,49 @@ pub use sub_graph_node::SubGraphNode;
 mod read_file_node;
 pub use read_file_node::ReadFileNode;
 
-pub trait NodeKindClone
-{
+pub trait NodeKindClone {
     fn clone_box(&self) -> Box<dyn NodeKind>;
 }
 
-impl<T: NodeKind + Clone + 'static> NodeKindClone for T
-{
-    fn clone_box(&self) -> Box<dyn NodeKind>
-    {
+impl<T: NodeKind + Clone + 'static> NodeKindClone for T {
+    fn clone_box(&self) -> Box<dyn NodeKind> {
         Box::new(self.clone())
     }
 }
 
-impl Clone for Box<dyn NodeKind>
-{
-    fn clone(&self) -> Self
-    {
+impl Clone for Box<dyn NodeKind> {
+    fn clone(&self) -> Self {
         self.as_ref().clone_box()
     }
 }
 
-pub trait NodeKindAny
-{
+pub trait NodeKindAny {
     fn as_any(&self) -> &dyn Any;
     fn as_any_mut(&mut self) -> &mut dyn Any;
 }
 
-impl<T: NodeKind + Any> NodeKindAny for T
-{
-    fn as_any(&self) -> &dyn Any { self }
-    fn as_any_mut(&mut self) -> &mut dyn Any { self }
+impl<T: NodeKind + Any> NodeKindAny for T {
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
+    }
 }
 
 #[typetag::serde]
-pub trait NodeKind: NodeKindClone + NodeKindAny
-{
+pub trait NodeKind: NodeKindClone + NodeKindAny {
     fn name(&self) -> &str;
-    fn settings(&mut self) -> Vec<SettingsKind<'_>> { Vec::new() }
+    fn settings(&mut self) -> Vec<SettingsKind<'_>> {
+        Vec::new()
+    }
     fn input_port_definitions(&self) -> Vec<PortDefinition>;
     fn output_port_definitions(&self) -> Vec<PortDefinition>;
-    fn compile(&self, input_register_addresses: &Vec<RegisterAddress>, output_register_addresses: &Vec<RegisterAddress>, assets: &Assets, project_state: &ProjectState) -> Result<CompilePlan, String>;
+    fn compile(
+        &self,
+        input_register_addresses: &Vec<RegisterAddress>,
+        output_register_addresses: &Vec<RegisterAddress>,
+        assets: &Assets,
+        project_state: &ProjectState,
+    ) -> Result<CompilePlan, String>;
 }

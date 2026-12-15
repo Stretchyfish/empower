@@ -5,20 +5,16 @@ use super::PortKind;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
-pub struct PortDefinition
-{
+pub struct PortDefinition {
     pub name: String, // @TODO, considering changing this to &'static str (blocked by alphabet counter)
     pub direction: PortDirection,
     pub kind: PortKind,
     pub compatability: Vec<Value>,
 }
 
-impl PortDefinition
-{
-    pub fn new_input_execution_port(name: &str) -> Self
-    {
-        Self
-        {
+impl PortDefinition {
+    pub fn new_input_execution_port(name: &str) -> Self {
+        Self {
             name: name.to_string(),
             direction: PortDirection::Input,
             kind: PortKind::Execution,
@@ -26,10 +22,8 @@ impl PortDefinition
         }
     }
 
-    pub fn new_output_execution_port(name: &str) -> Self
-    {
-        Self
-        {
+    pub fn new_output_execution_port(name: &str) -> Self {
+        Self {
             name: name.to_string(),
             direction: PortDirection::Output,
             kind: PortKind::Execution,
@@ -37,10 +31,8 @@ impl PortDefinition
         }
     }
 
-    pub fn new_input_data_port(name: String, compatability: Vec<Value>) -> Self
-    {
-        Self
-        {
+    pub fn new_input_data_port(name: String, compatability: Vec<Value>) -> Self {
+        Self {
             name,
             direction: PortDirection::Input,
             kind: PortKind::Data,
@@ -48,10 +40,8 @@ impl PortDefinition
         }
     }
 
-    pub fn new_output_data_port(name: String, compatability: Vec<Value>) -> Self
-    {
-        Self
-        {
+    pub fn new_output_data_port(name: String, compatability: Vec<Value>) -> Self {
+        Self {
             name,
             direction: PortDirection::Output,
             kind: PortKind::Data,

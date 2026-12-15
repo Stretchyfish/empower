@@ -13,7 +13,13 @@ pub mod port;
 pub use port::Port;
 use serde::{Deserialize, Serialize};
 
-use crate::{node_graph::{node::{node_kind::StartNode, NodeKind}, port::PortDefinition}, value::Value};
+use crate::{
+    node_graph::{
+        node::{NodeKind, node_kind::StartNode},
+        port::PortDefinition,
+    },
+    value::Value,
+};
 
 pub type NodeGraphKey = i32;
 
@@ -75,7 +81,6 @@ impl NodeGraph {
         node_kind: Box<dyn NodeKind>,
         position: Option<egui::Pos2>,
     ) -> NodeHandle {
-
         let input_port_definitions = node_kind.input_port_definitions();
         let output_port_definitions = node_kind.output_port_definitions();
 
@@ -93,31 +98,31 @@ impl NodeGraph {
 
         self.nodes.insert(node_key, new_node);
 
-        NodeHandle
-        {
+        NodeHandle {
             node_key,
             input_port_keys,
             output_port_keys,
         }
     }
 
-    pub fn get_node_handle(&self, node_key: NodeGraphKey) -> NodeHandle
-    {
+    pub fn get_node_handle(&self, node_key: NodeGraphKey) -> NodeHandle {
         let node = self.nodes.get(&node_key).unwrap(); // @TODO, add a propper check here
 
-        NodeHandle
-        {
+        NodeHandle {
             node_key,
             input_port_keys: node.input_port_keys.clone(),
-            output_port_keys: node.output_port_keys.clone()
+            output_port_keys: node.output_port_keys.clone(),
         }
     }
 
-    pub fn create_node_copy(&mut self, node_key: &NodeGraphKey) -> NodeGraphKey
-    {
+    pub fn create_node_copy(&mut self, node_key: &NodeGraphKey) -> NodeGraphKey {
         // @TODO, this whole function needs a second look
 
-        let mut cloned_node = self.nodes.get(node_key).expect("ERROR in create_node_copy, asked to get node with incorrect key").clone();
+        let mut cloned_node = self
+            .nodes
+            .get(node_key)
+            .expect("ERROR in create_node_copy, asked to get node with incorrect key")
+            .clone();
 
         let new_node_key = self.get_available_node_key();
 
@@ -125,8 +130,7 @@ impl NodeGraph {
 
         // @TODO, consider finding a way of utilizing the create input and output port function here
         let mut new_input_port_keys = Vec::with_capacity(cloned_node.input_port_keys.len());
-        for input_port_key in &cloned_node.input_port_keys
-        {
+        for input_port_key in &cloned_node.input_port_keys {
             let mut input_port_copy = self.ports.get(input_port_key).expect("ERROR in create_node_copy, requested to fetch input port with a key not in the input port list")
                                                                                 .clone();
             let new_copied_input_port_key = self.get_available_port_key();
@@ -136,21 +140,19 @@ impl NodeGraph {
             new_input_port_keys.push(input_port_copy.key);
             self.ports.insert(input_port_copy.key, input_port_copy);
 
-            if self.connections_in.contains_key(input_port_key)
-            {
+            if self.connections_in.contains_key(input_port_key) {
                 let connection = self.connections_in.get(input_port_key).unwrap().clone();
-                let add_connection_result = self.add_connection(&connection, &new_copied_input_port_key);
+                let add_connection_result =
+                    self.add_connection(&connection, &new_copied_input_port_key);
 
-                if add_connection_result.is_err()
-                {
+                if add_connection_result.is_err() {
                     println!("{:?}", "failed to transfer connection to new port");
                 }
             }
         }
 
         let mut new_output_port_keys = Vec::with_capacity(cloned_node.output_port_keys.len());
-        for output_port_key in &cloned_node.output_port_keys
-        {
+        for output_port_key in &cloned_node.output_port_keys {
             let mut output_port_copy = self.ports.get(output_port_key).expect("ERROR in create_node_copy, requested to fetch output port with a key not in the output port list")
                                                                                     .clone();
             output_port_copy.key = self.get_available_port_key();
@@ -204,20 +206,19 @@ impl NodeGraph {
                 ports_to_replace.push((port.key, new_input_port_definition.clone()));
             }
 
-            for (index, new_output_port_definitions) in new_output_port_definitions.iter().enumerate()
+            for (index, new_output_port_definitions) in
+                new_output_port_definitions.iter().enumerate()
             {
                 let port = output_ports.get(index);
 
-                if port.is_none()
-                {
+                if port.is_none() {
                     output_ports_to_add.push(new_output_port_definitions.clone());
                     continue;
                 }
 
                 let port = port.as_ref().unwrap();
 
-                if port.compatability == new_output_port_definitions.compatability
-                {
+                if port.compatability == new_output_port_definitions.compatability {
                     continue;
                 }
 
@@ -225,11 +226,13 @@ impl NodeGraph {
             }
 
             if new_input_port_definitions.len() < node.input_port_keys.len() {
-                input_ports_to_remove = node.input_port_keys[new_input_port_definitions.len()..].to_vec();
+                input_ports_to_remove =
+                    node.input_port_keys[new_input_port_definitions.len()..].to_vec();
             }
 
             if new_output_port_definitions.len() < node.output_port_keys.len() {
-                output_ports_to_remove = node.output_port_keys[new_output_port_definitions.len()..].to_vec();
+                output_ports_to_remove =
+                    node.output_port_keys[new_output_port_definitions.len()..].to_vec();
             }
         }
 
@@ -287,30 +290,26 @@ impl NodeGraph {
         }
     }
 
-    pub fn remove_node(&mut self, node_key: &NodeGraphKey) -> bool
-    {
-        let (input_port_keys, output_port_keys) =
-        {
+    pub fn remove_node(&mut self, node_key: &NodeGraphKey) -> bool {
+        let (input_port_keys, output_port_keys) = {
             let node = self.nodes.get(node_key).unwrap();
-            ( node.input_port_keys.clone() , node.output_port_keys.clone() )
+            (node.input_port_keys.clone(), node.output_port_keys.clone())
         };
 
         self.nodes.remove(node_key);
 
-        for input_port_key in input_port_keys
-        {
+        for input_port_key in input_port_keys {
             self.ports.remove(&input_port_key);
             self.remove_connection(&input_port_key);
         }
 
-        for output_port_key in output_port_keys
-        {
+        for output_port_key in output_port_keys {
             self.ports.remove(&output_port_key);
 
-            if self.connections_out.contains_key(&output_port_key) // @TODO, this approach is not great, but works for now
+            if self.connections_out.contains_key(&output_port_key)
+            // @TODO, this approach is not great, but works for now
             {
-                for input_port_key in self.connections_out.get(&output_port_key).unwrap().clone()
-                {
+                for input_port_key in self.connections_out.get(&output_port_key).unwrap().clone() {
                     self.remove_connection(&input_port_key);
                 }
             }
@@ -415,13 +414,11 @@ impl NodeGraph {
         Some((node, inputs, ouptuts))
     }
 
-    pub fn get_node_input_ports(&self, node_key: NodeGraphKey) -> Vec<Port>
-    {
+    pub fn get_node_input_ports(&self, node_key: NodeGraphKey) -> Vec<Port> {
         let node = self.nodes.get(&node_key).unwrap();
         let mut inputs = Vec::new();
 
-        for port_key in &node.input_port_keys
-        {
+        for port_key in &node.input_port_keys {
             let port = self.ports.get(port_key).unwrap().clone();
             inputs.push(port);
         }
@@ -429,13 +426,11 @@ impl NodeGraph {
         inputs
     }
 
-    pub fn get_node_output_ports(&self, node_key: NodeGraphKey) -> Vec<Port>
-    {
+    pub fn get_node_output_ports(&self, node_key: NodeGraphKey) -> Vec<Port> {
         let node = self.nodes.get(&node_key).unwrap();
         let mut outputs = Vec::new();
 
-        for port_key in &node.output_port_keys
-        {
+        for port_key in &node.output_port_keys {
             let port = self.ports.get(port_key).unwrap().clone();
             outputs.push(port);
         }
@@ -443,20 +438,21 @@ impl NodeGraph {
         outputs
     }
 
-    pub fn set_port_value(&mut self, port_key: NodeGraphKey, value: Value) -> Result<(), String>
-    {
+    pub fn set_port_value(&mut self, port_key: NodeGraphKey, value: Value) -> Result<(), String> {
         let port = self.ports.get_mut(&port_key);
 
-        if port.is_none()
-        {
-            return Err( format!("node graph doesn't contain port {}, when setting port value", port_key));
+        if port.is_none() {
+            return Err(format!(
+                "node graph doesn't contain port {}, when setting port value",
+                port_key
+            ));
         }
 
         let port = port.unwrap();
 
         // @TODO, add a check if the values are also compatible?
 
-        port.value = Some( value );
+        port.value = Some(value);
 
         Ok(())
     }

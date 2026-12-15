@@ -15,8 +15,7 @@ mod port_edit;
 pub use port_edit::PortEdit;
 
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
-pub struct Port
-{
+pub struct Port {
     pub key: NodeGraphKey,
     pub node_key: NodeGraphKey,
     pub direction: PortDirection,
@@ -26,14 +25,15 @@ pub struct Port
     pub value: Option<Value>, // Is optional because of exec port
 }
 
-impl Port
-{
-    pub fn new(key: NodeGraphKey, node_key: NodeGraphKey, port_definition: PortDefinition) -> Self
-    {
-        let value = if port_definition.compatability.is_empty() { None } else { Some( port_definition.compatability[0].clone() ) };
+impl Port {
+    pub fn new(key: NodeGraphKey, node_key: NodeGraphKey, port_definition: PortDefinition) -> Self {
+        let value = if port_definition.compatability.is_empty() {
+            None
+        } else {
+            Some(port_definition.compatability[0].clone())
+        };
 
-        let port = Self
-        {
+        let port = Self {
             key,
             node_key,
             direction: port_definition.direction,
@@ -46,28 +46,26 @@ impl Port
         port
     }
 
-    pub fn to_port_definitions(&self) -> PortDefinition
-    {
-        PortDefinition
-        {
+    pub fn to_port_definitions(&self) -> PortDefinition {
+        PortDefinition {
             name: self.name.clone(),
             direction: self.direction,
             kind: self.kind,
-            compatability: self.compatability.clone()
+            compatability: self.compatability.clone(),
         }
     }
 
-    pub fn compatible_with(&self, port: &Port) -> bool
-    {
-        match (self.kind, port.kind)
-        {
-            (PortKind::Execution, PortKind::Execution) =>
-                return true,
-            (PortKind::Data, PortKind::Data) =>
-                self.compatability.iter()
-                .any(|from_possible_value| port.compatability.iter().any(|to_possible_value| *from_possible_value.type_string() == *to_possible_value.type_string() )),
+    pub fn compatible_with(&self, port: &Port) -> bool {
+        match (self.kind, port.kind) {
+            (PortKind::Execution, PortKind::Execution) => return true,
+            (PortKind::Data, PortKind::Data) => {
+                self.compatability.iter().any(|from_possible_value| {
+                    port.compatability.iter().any(|to_possible_value| {
+                        *from_possible_value.type_string() == *to_possible_value.type_string()
+                    })
+                })
+            }
             _ => false,
         }
     }
 }
-

@@ -8,41 +8,36 @@ pub use persistent_cache::PersistentCache;
 mod session_cache;
 pub use session_cache::SessionCache;
 
-
 const CONFIG_CACHE_FILE_NAME: &'static str = "cache.json";
 
 #[derive(Serialize, Deserialize, Clone)]
-pub struct Cache
-{
+pub struct Cache {
     pub persistent: PersistentCache,
 
     #[serde(skip)]
     pub session: SessionCache,
 }
 
-impl Cache
-{
-    pub fn new() -> Self
-    {
-        Self
-        {
+impl Cache {
+    pub fn new() -> Self {
+        Self {
             persistent: PersistentCache::new(),
             session: SessionCache::new(),
         }
     }
 
-    pub fn save(&self)
-    {
+    pub fn save(&self) {
         // @TODO, this work is done multiple times, maybe define it better
         let created_config_directory = std::fs::create_dir(CONFIG_DIRECTORY.config_dir());
-        match created_config_directory
-        {
-            Ok(_) => {},
-            Err( error ) => match error.kind()
-            {
-                std::io::ErrorKind::AlreadyExists => {},
+        match created_config_directory {
+            Ok(_) => {}
+            Err(error) => match error.kind() {
+                std::io::ErrorKind::AlreadyExists => {}
                 _ => {
-                    panic!("Failing to save cache because : {}", error.kind().to_string());
+                    panic!(
+                        "Failing to save cache because : {}",
+                        error.kind().to_string()
+                    );
                 }
             },
         }
@@ -52,18 +47,15 @@ impl Cache
 
         let save_cache_result = std::fs::write(file_path, cache_json);
 
-        match save_cache_result
-        {
-            Ok(_) => {},
-            Err( error ) =>
-            {
-                println!("Error when saving cache : {}",error.kind().to_string());
-            },
+        match save_cache_result {
+            Ok(_) => {}
+            Err(error) => {
+                println!("Error when saving cache : {}", error.kind().to_string());
+            }
         }
     }
 
-    pub fn load() -> Self
-    {
+    pub fn load() -> Self {
         let cache_path = CONFIG_DIRECTORY.config_dir().join(CONFIG_CACHE_FILE_NAME);
 
         let read_cache_result = std::fs::read_to_string(cache_path);
@@ -74,7 +66,7 @@ impl Cache
             {
                 let cache_json_result = serde_json::from_str(&cache_json);
 
-                match cache_json_result 
+                match cache_json_result
                 {
                     Ok( cache ) => { return cache; },
                     Err( error ) => { println!("Error when reading stored cache, using default instead, error: {}", error.to_string()); },
