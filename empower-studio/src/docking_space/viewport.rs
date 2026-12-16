@@ -1,5 +1,5 @@
 use empower_engine::assets::AssetId;
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
 
 pub mod empty_viewport;
 pub use empty_viewport::EmptyViewport;
@@ -19,12 +19,23 @@ pub mod text_editor_viewport;
 pub use text_editor_viewport::TextEditorViewport;
 
 #[derive(Clone, Serialize, Deserialize)]
-pub enum Viewport
-{
-    Graph { graph_viewport: GraphViewport },
-    Terminal { terminal_viewport: TerminalViewport },
-    ContentBrowser { content_browser_viewport: ContentBrowserViewport },
-    ImageViewer { image_asset_id: AssetId },
-    TextEditor { text_editor_viewport: TextEditorViewport }, 
-    Empty { empty_viewport: EmptyViewport },
+pub enum Viewport {
+    Graph {
+        graph_viewport: GraphViewport,
+    },
+    Terminal {
+        terminal_viewport: TerminalViewport,
+    },
+    ContentBrowser {
+        content_browser_viewport: ContentBrowserViewport,
+    },
+    ImageViewer {
+        image_asset_id: AssetId,
+    },
+    TextEditor {
+        text_editor_viewport: TextEditorViewport,
+    },
+    Empty {
+        empty_viewport: EmptyViewport,
+    },
 }

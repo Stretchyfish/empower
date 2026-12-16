@@ -4,8 +4,7 @@ use empower_engine::{assets::AssetId, distribution::ExportConfig};
 
 use crate::docking_space::Viewport;
 
-pub enum Request
-{
+pub enum Request {
     DefaultLayout,
     AddViewport { viewport: Viewport },
     AddOrFocusGraphViewport { graph_id: AssetId },

@@ -7,17 +7,14 @@ const INSTRUCTION_ADDRESS_TEXT_COLOR: egui::Color32 = egui::Color32::YELLOW;
 const ASSET_ID_TEXT_COLOR: egui::Color32 = egui::Color32::GREEN;
 const VALUE_TEXT_COLOR: egui::Color32 = egui::Color32::MAGENTA;
 
-pub fn show(ui: &mut egui::Ui, studio_context: &mut StudioContext)
-{
-    if ui.button("🔨 Compile").clicked()
-    {
+pub fn show(ui: &mut egui::Ui, studio_context: &mut StudioContext) {
+    if ui.button("🔨 Compile").clicked() {
         studio_context.request_compile();
     }
 
     let compile_result = studio_context.get_compile_result();
 
-    if compile_result.is_none()
-    {
+    if compile_result.is_none() {
         return;
     }
 
@@ -117,265 +114,326 @@ pub fn show(ui: &mut egui::Ui, studio_context: &mut StudioContext)
         });
     });
 
-    if potential_log.is_some()
-    {
-        studio_context.add_log( potential_log.unwrap() );
+    if let Some(log) = potential_log {
+        studio_context.add_log(log);
     }
 
     {
         let cache = studio_context.get_cache_mut();
 
-        if hovered_graph_and_node.is_some()
-        {
+        if hovered_graph_and_node.is_some() {
             cache.session.instruction_highlighted_nodes = hovered_graph_and_node;
         }
 
-        if compile_menu_response.inner.is_none()
-        {
-            studio_context.get_cache_mut().session.instruction_highlighted_nodes = None;
+        if compile_menu_response.inner.is_none() {
+            studio_context
+                .get_cache_mut()
+                .session
+                .instruction_highlighted_nodes = None;
         }
     }
 }
 
-fn instruction_as_layout_job(instruction: &Instruction) -> egui::text::LayoutJob
-{
+fn instruction_as_layout_job(instruction: &Instruction) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
 
-    match instruction
-    {
-        Instruction::SetConst( register_address, value) =>
-        {
-            job.append("SetConst( ", 0.0, egui::TextFormat::default() );
-            job.append(register_address.to_string().as_str(), 0.0, egui::TextFormat
-            {
-                color: REGISTER_ADDRESS_TEXT_COLOR,
-                ..Default::default()
-            });
-            job.append(", ", 0.0, egui::TextFormat::default() );
-            job.append(value.to_string().as_str(), 0.0, egui::TextFormat
-            {
-                color: VALUE_TEXT_COLOR,
-                ..Default::default()
-            });
-            job.append(" )", 0.0, egui::TextFormat::default() );
-        },
-        Instruction::Copy( register_address1, register_address2 ) =>
-        {
-            job.append("Copy( ", 0.0, egui::TextFormat::default() );
-            job.append(register_address1.to_string().as_str(), 0.0, egui::TextFormat
-            {
-                color: REGISTER_ADDRESS_TEXT_COLOR,
-                ..Default::default()
-            });
-            job.append(", ", 0.0, egui::TextFormat::default() );
-            job.append(register_address2.to_string().as_str(), 0.0, egui::TextFormat
-            {
-                color: REGISTER_ADDRESS_TEXT_COLOR,
-                ..Default::default()
-            });
-            job.append(" )", 0.0, egui::TextFormat::default() );
-        },
-        Instruction::Jump( instruction_address ) =>
-        {
-            job.append("Jump( ", 0.0, egui::TextFormat::default() );
-            job.append(instruction_address.to_string().as_str(), 0.0, egui::TextFormat
-            {
-                color: INSTRUCTION_ADDRESS_TEXT_COLOR,
-                ..Default::default()
-            });
-            job.append(" )", 0.0, egui::TextFormat::default() );
-        },
-        Instruction::JumpIfFalse( instruction_address, register_address) =>
-        {
-            job.append("JumpIfFalse( ", 0.0, egui::TextFormat::default() );
-            job.append(instruction_address.to_string().as_str(), 0.0, egui::TextFormat
-            {
-                color: INSTRUCTION_ADDRESS_TEXT_COLOR,
-                ..Default::default()
-            });
-            job.append(", ", 0.0, egui::TextFormat::default() );
-            job.append(register_address.to_string().as_str(), 0.0, egui::TextFormat
-            {
-                color: REGISTER_ADDRESS_TEXT_COLOR,
-                ..Default::default()
-            });
-            job.append(" )", 0.0, egui::TextFormat::default() );
-        },
-        Instruction::Print( register_address ) =>
-        {
-            job.append("Print( ", 0.0, egui::TextFormat::default() );
-            job.append(register_address.to_string().as_str(), 0.0, egui::TextFormat
-            {
-                color: REGISTER_ADDRESS_TEXT_COLOR,
-                ..Default::default()
-            });
-            job.append(" )", 0.0, egui::TextFormat::default() );
-        },
-        Instruction::Return =>
-        {
-            job.append("Return", 0.0, egui::TextFormat::default() );
-        },
-        Instruction::Wait( register_address ) =>
-        {
-            job.append("Wait( ", 0.0, egui::TextFormat::default() );
-            job.append(register_address.to_string().as_str(), 0.0, egui::TextFormat
-            {
-                color: REGISTER_ADDRESS_TEXT_COLOR,
-                ..Default::default()
-            });
-            job.append(" )", 0.0, egui::TextFormat::default() );
-        },
-        Instruction::CallGraph( asset_id ) =>
-        {
-            job.append("CallGraph( ", 0.0, egui::TextFormat::default() );
-            job.append(asset_id.to_string().as_str(), 0.0, egui::TextFormat
-            {
-                color: ASSET_ID_TEXT_COLOR,
-                ..Default::default()
-            });
-            job.append(" )", 0.0, egui::TextFormat::default() );
-        },
-        Instruction::ShowImage( register_address ) =>
-        {
-            job.append("ShowImage( ", 0.0, egui::TextFormat::default() );
-            job.append(register_address.to_string().as_str(), 0.0, egui::TextFormat
-            {
-                color: REGISTER_ADDRESS_TEXT_COLOR,
-                ..Default::default()
-            });
-            job.append(" )", 0.0, egui::TextFormat::default() );
-        },
-        Instruction::Fork( instruction_address ) =>
-        {
-            job.append("Fork( ", 0.0, egui::TextFormat::default() );
-            job.append(instruction_address.to_string().as_str(), 0.0, egui::TextFormat
-            {
-                color: INSTRUCTION_ADDRESS_TEXT_COLOR,
-                ..Default::default()
-            });
-            job.append(" )", 0.0, egui::TextFormat::default() );
-        },
-        Instruction::Join =>
-        {
-            job.append("Join", 0.0, egui::TextFormat::default() );
-        },
-        Instruction::ShowMathGraph( register_address ) =>
-        {
-            job.append("ShowMathGraph( ", 0.0, egui::TextFormat::default() );
-            job.append(register_address.to_string().as_str(), 0.0, egui::TextFormat
-            {
-                color: REGISTER_ADDRESS_TEXT_COLOR,
-                ..Default::default()
-            });
-            job.append(" )", 0.0, egui::TextFormat::default() );
+    match instruction {
+        Instruction::SetConst(register_address, value) => {
+            job.append("SetConst( ", 0.0, egui::TextFormat::default());
+            job.append(
+                register_address.to_string().as_str(),
+                0.0,
+                egui::TextFormat {
+                    color: REGISTER_ADDRESS_TEXT_COLOR,
+                    ..Default::default()
+                },
+            );
+            job.append(", ", 0.0, egui::TextFormat::default());
+            job.append(
+                value.to_string().as_str(),
+                0.0,
+                egui::TextFormat {
+                    color: VALUE_TEXT_COLOR,
+                    ..Default::default()
+                },
+            );
+            job.append(" )", 0.0, egui::TextFormat::default());
         }
-        Instruction::CreateList( list_element_register_addresses, to_register_address ) =>
-        {
-            job.append("CreateList( ", 0.0, egui::TextFormat::default() );
-            job.append(format!("{:?}", list_element_register_addresses).as_str(), 0.0, egui::TextFormat
-            {
-                color: REGISTER_ADDRESS_TEXT_COLOR,
-                ..Default::default()
-            });
-            job.append(", ", 0.0, egui::TextFormat::default() );
-            job.append(to_register_address.to_string().as_str(), 0.0, egui::TextFormat
-            {
-                color: REGISTER_ADDRESS_TEXT_COLOR,
-                ..Default::default()
-            });
-            job.append(" )", 0.0, egui::TextFormat::default() );
+        Instruction::Copy(register_address1, register_address2) => {
+            job.append("Copy( ", 0.0, egui::TextFormat::default());
+            job.append(
+                register_address1.to_string().as_str(),
+                0.0,
+                egui::TextFormat {
+                    color: REGISTER_ADDRESS_TEXT_COLOR,
+                    ..Default::default()
+                },
+            );
+            job.append(", ", 0.0, egui::TextFormat::default());
+            job.append(
+                register_address2.to_string().as_str(),
+                0.0,
+                egui::TextFormat {
+                    color: REGISTER_ADDRESS_TEXT_COLOR,
+                    ..Default::default()
+                },
+            );
+            job.append(" )", 0.0, egui::TextFormat::default());
         }
-        Instruction::Add(register_address_1, register_address_2, result_register_address ) =>
-        {
-            job.append("Add( ", 0.0, egui::TextFormat::default() );
-            job.append(register_address_1.to_string().as_str(), 0.0, egui::TextFormat
-            {
-                color: REGISTER_ADDRESS_TEXT_COLOR,
-                ..Default::default()
-            });
-            job.append(", ", 0.0, egui::TextFormat::default() );
-            job.append(register_address_2.to_string().as_str(), 0.0, egui::TextFormat
-            {
-                color: REGISTER_ADDRESS_TEXT_COLOR,
-                ..Default::default()
-            });
-            job.append(", ", 0.0, egui::TextFormat::default() );
-            job.append(result_register_address.to_string().as_str(), 0.0, egui::TextFormat
-            {
-                color: REGISTER_ADDRESS_TEXT_COLOR,
-                ..Default::default()
-            });
-            job.append(" )", 0.0, egui::TextFormat::default() );
-        },
-        Instruction::Compare(register_address_1, register_address_2, result_register_address) =>
-        {
-            job.append("Compare( ", 0.0, egui::TextFormat::default() );
-            job.append(register_address_1.to_string().as_str(), 0.0, egui::TextFormat
-            {
-                color: REGISTER_ADDRESS_TEXT_COLOR,
-                ..Default::default()
-            });
-            job.append(", ", 0.0, egui::TextFormat::default() );
-            job.append(register_address_2.to_string().as_str(), 0.0, egui::TextFormat
-            {
-                color: REGISTER_ADDRESS_TEXT_COLOR,
-                ..Default::default()
-            });
-            job.append(", ", 0.0, egui::TextFormat::default() );
-            job.append(result_register_address.to_string().as_str(), 0.0, egui::TextFormat
-            {
-                color: REGISTER_ADDRESS_TEXT_COLOR,
-                ..Default::default()
-            });
-            job.append(" )", 0.0, egui::TextFormat::default() );
-        },
-        Instruction::JumpIfTrue( instruction_address, register_address) =>
-        {
-            job.append("JumpIfTrue( ", 0.0, egui::TextFormat::default() );
-            job.append(instruction_address.to_string().as_str(), 0.0, egui::TextFormat
-            {
-                color: INSTRUCTION_ADDRESS_TEXT_COLOR,
-                ..Default::default()
-            });
-            job.append(", ", 0.0, egui::TextFormat::default() );
-            job.append(register_address.to_string().as_str(), 0.0, egui::TextFormat
-            {
-                color: REGISTER_ADDRESS_TEXT_COLOR,
-                ..Default::default()
-            });
-            job.append(" )", 0.0, egui::TextFormat::default() );
-        },
-        Instruction::ReadFile( register_address, value ) =>
-        {
-            job.append("ReadFile( ", 0.0, egui::TextFormat::default() );
-            job.append(register_address.to_string().as_str(), 0.0, egui::TextFormat
-            {
-                color: REGISTER_ADDRESS_TEXT_COLOR,
-                ..Default::default()
-            });
-            job.append(", ", 0.0, egui::TextFormat::default() );
-            job.append(value.to_string().as_str(), 0.0, egui::TextFormat
-            {
-                color: VALUE_TEXT_COLOR,
-                ..Default::default()
-            });
-            job.append(" )", 0.0, egui::TextFormat::default() );
-        },
-        Instruction::ReadAsset( register_address, asset_id ) =>
-        {
-            job.append("ReadAsset( ", 0.0, egui::TextFormat::default() );
-            job.append(register_address.to_string().as_str(), 0.0, egui::TextFormat
-            {
-                color: REGISTER_ADDRESS_TEXT_COLOR,
-                ..Default::default()
-            });
-            job.append(", ", 0.0, egui::TextFormat::default() );
-            job.append(asset_id.to_string().as_str(), 0.0, egui::TextFormat
-            {
-                color: VALUE_TEXT_COLOR,
-                ..Default::default()
-            });
-            job.append(" )", 0.0, egui::TextFormat::default() );
+        Instruction::Jump(instruction_address) => {
+            job.append("Jump( ", 0.0, egui::TextFormat::default());
+            job.append(
+                instruction_address.to_string().as_str(),
+                0.0,
+                egui::TextFormat {
+                    color: INSTRUCTION_ADDRESS_TEXT_COLOR,
+                    ..Default::default()
+                },
+            );
+            job.append(" )", 0.0, egui::TextFormat::default());
+        }
+        Instruction::JumpIfFalse(instruction_address, register_address) => {
+            job.append("JumpIfFalse( ", 0.0, egui::TextFormat::default());
+            job.append(
+                instruction_address.to_string().as_str(),
+                0.0,
+                egui::TextFormat {
+                    color: INSTRUCTION_ADDRESS_TEXT_COLOR,
+                    ..Default::default()
+                },
+            );
+            job.append(", ", 0.0, egui::TextFormat::default());
+            job.append(
+                register_address.to_string().as_str(),
+                0.0,
+                egui::TextFormat {
+                    color: REGISTER_ADDRESS_TEXT_COLOR,
+                    ..Default::default()
+                },
+            );
+            job.append(" )", 0.0, egui::TextFormat::default());
+        }
+        Instruction::Print(register_address) => {
+            job.append("Print( ", 0.0, egui::TextFormat::default());
+            job.append(
+                register_address.to_string().as_str(),
+                0.0,
+                egui::TextFormat {
+                    color: REGISTER_ADDRESS_TEXT_COLOR,
+                    ..Default::default()
+                },
+            );
+            job.append(" )", 0.0, egui::TextFormat::default());
+        }
+        Instruction::Return => {
+            job.append("Return", 0.0, egui::TextFormat::default());
+        }
+        Instruction::Wait(register_address) => {
+            job.append("Wait( ", 0.0, egui::TextFormat::default());
+            job.append(
+                register_address.to_string().as_str(),
+                0.0,
+                egui::TextFormat {
+                    color: REGISTER_ADDRESS_TEXT_COLOR,
+                    ..Default::default()
+                },
+            );
+            job.append(" )", 0.0, egui::TextFormat::default());
+        }
+        Instruction::CallGraph(asset_id) => {
+            job.append("CallGraph( ", 0.0, egui::TextFormat::default());
+            job.append(
+                asset_id.to_string().as_str(),
+                0.0,
+                egui::TextFormat {
+                    color: ASSET_ID_TEXT_COLOR,
+                    ..Default::default()
+                },
+            );
+            job.append(" )", 0.0, egui::TextFormat::default());
+        }
+        Instruction::ShowImage(register_address) => {
+            job.append("ShowImage( ", 0.0, egui::TextFormat::default());
+            job.append(
+                register_address.to_string().as_str(),
+                0.0,
+                egui::TextFormat {
+                    color: REGISTER_ADDRESS_TEXT_COLOR,
+                    ..Default::default()
+                },
+            );
+            job.append(" )", 0.0, egui::TextFormat::default());
+        }
+        Instruction::Fork(instruction_address) => {
+            job.append("Fork( ", 0.0, egui::TextFormat::default());
+            job.append(
+                instruction_address.to_string().as_str(),
+                0.0,
+                egui::TextFormat {
+                    color: INSTRUCTION_ADDRESS_TEXT_COLOR,
+                    ..Default::default()
+                },
+            );
+            job.append(" )", 0.0, egui::TextFormat::default());
+        }
+        Instruction::Join => {
+            job.append("Join", 0.0, egui::TextFormat::default());
+        }
+        Instruction::ShowMathGraph(register_address) => {
+            job.append("ShowMathGraph( ", 0.0, egui::TextFormat::default());
+            job.append(
+                register_address.to_string().as_str(),
+                0.0,
+                egui::TextFormat {
+                    color: REGISTER_ADDRESS_TEXT_COLOR,
+                    ..Default::default()
+                },
+            );
+            job.append(" )", 0.0, egui::TextFormat::default());
+        }
+        Instruction::CreateList(list_element_register_addresses, to_register_address) => {
+            job.append("CreateList( ", 0.0, egui::TextFormat::default());
+            job.append(
+                format!("{:?}", list_element_register_addresses).as_str(),
+                0.0,
+                egui::TextFormat {
+                    color: REGISTER_ADDRESS_TEXT_COLOR,
+                    ..Default::default()
+                },
+            );
+            job.append(", ", 0.0, egui::TextFormat::default());
+            job.append(
+                to_register_address.to_string().as_str(),
+                0.0,
+                egui::TextFormat {
+                    color: REGISTER_ADDRESS_TEXT_COLOR,
+                    ..Default::default()
+                },
+            );
+            job.append(" )", 0.0, egui::TextFormat::default());
+        }
+        Instruction::Add(register_address_1, register_address_2, result_register_address) => {
+            job.append("Add( ", 0.0, egui::TextFormat::default());
+            job.append(
+                register_address_1.to_string().as_str(),
+                0.0,
+                egui::TextFormat {
+                    color: REGISTER_ADDRESS_TEXT_COLOR,
+                    ..Default::default()
+                },
+            );
+            job.append(", ", 0.0, egui::TextFormat::default());
+            job.append(
+                register_address_2.to_string().as_str(),
+                0.0,
+                egui::TextFormat {
+                    color: REGISTER_ADDRESS_TEXT_COLOR,
+                    ..Default::default()
+                },
+            );
+            job.append(", ", 0.0, egui::TextFormat::default());
+            job.append(
+                result_register_address.to_string().as_str(),
+                0.0,
+                egui::TextFormat {
+                    color: REGISTER_ADDRESS_TEXT_COLOR,
+                    ..Default::default()
+                },
+            );
+            job.append(" )", 0.0, egui::TextFormat::default());
+        }
+        Instruction::Compare(register_address_1, register_address_2, result_register_address) => {
+            job.append("Compare( ", 0.0, egui::TextFormat::default());
+            job.append(
+                register_address_1.to_string().as_str(),
+                0.0,
+                egui::TextFormat {
+                    color: REGISTER_ADDRESS_TEXT_COLOR,
+                    ..Default::default()
+                },
+            );
+            job.append(", ", 0.0, egui::TextFormat::default());
+            job.append(
+                register_address_2.to_string().as_str(),
+                0.0,
+                egui::TextFormat {
+                    color: REGISTER_ADDRESS_TEXT_COLOR,
+                    ..Default::default()
+                },
+            );
+            job.append(", ", 0.0, egui::TextFormat::default());
+            job.append(
+                result_register_address.to_string().as_str(),
+                0.0,
+                egui::TextFormat {
+                    color: REGISTER_ADDRESS_TEXT_COLOR,
+                    ..Default::default()
+                },
+            );
+            job.append(" )", 0.0, egui::TextFormat::default());
+        }
+        Instruction::JumpIfTrue(instruction_address, register_address) => {
+            job.append("JumpIfTrue( ", 0.0, egui::TextFormat::default());
+            job.append(
+                instruction_address.to_string().as_str(),
+                0.0,
+                egui::TextFormat {
+                    color: INSTRUCTION_ADDRESS_TEXT_COLOR,
+                    ..Default::default()
+                },
+            );
+            job.append(", ", 0.0, egui::TextFormat::default());
+            job.append(
+                register_address.to_string().as_str(),
+                0.0,
+                egui::TextFormat {
+                    color: REGISTER_ADDRESS_TEXT_COLOR,
+                    ..Default::default()
+                },
+            );
+            job.append(" )", 0.0, egui::TextFormat::default());
+        }
+        Instruction::ReadFile(register_address, value) => {
+            job.append("ReadFile( ", 0.0, egui::TextFormat::default());
+            job.append(
+                register_address.to_string().as_str(),
+                0.0,
+                egui::TextFormat {
+                    color: REGISTER_ADDRESS_TEXT_COLOR,
+                    ..Default::default()
+                },
+            );
+            job.append(", ", 0.0, egui::TextFormat::default());
+            job.append(
+                value.to_string().as_str(),
+                0.0,
+                egui::TextFormat {
+                    color: VALUE_TEXT_COLOR,
+                    ..Default::default()
+                },
+            );
+            job.append(" )", 0.0, egui::TextFormat::default());
+        }
+        Instruction::ReadAsset(register_address, asset_id) => {
+            job.append("ReadAsset( ", 0.0, egui::TextFormat::default());
+            job.append(
+                register_address.to_string().as_str(),
+                0.0,
+                egui::TextFormat {
+                    color: REGISTER_ADDRESS_TEXT_COLOR,
+                    ..Default::default()
+                },
+            );
+            job.append(", ", 0.0, egui::TextFormat::default());
+            job.append(
+                asset_id.to_string().as_str(),
+                0.0,
+                egui::TextFormat {
+                    color: VALUE_TEXT_COLOR,
+                    ..Default::default()
+                },
+            );
+            job.append(" )", 0.0, egui::TextFormat::default());
         }
     }
 

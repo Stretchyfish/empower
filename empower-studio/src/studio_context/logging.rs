@@ -1,48 +1,38 @@
 use std::time::Instant;
 
-pub struct Log
-{
+pub struct Log {
     pub text: String,
     pub creation_time: Instant,
     pub level: LogLevel,
 }
 
-impl Log
-{
-    pub fn news(text: &str) -> Self
-    {
-        Self
-        {
+impl Log {
+    pub fn news(text: &str) -> Self {
+        Self {
             text: String::from(text),
             creation_time: Instant::now(),
-            level: LogLevel::News
+            level: LogLevel::News,
         }
     }
 
-    
-    pub fn info(text: &str) -> Self
-    {
-        Self
-        {
+    pub fn info(text: &str) -> Self {
+        Self {
             text: String::from(text),
             creation_time: Instant::now(),
-            level: LogLevel::Info
+            level: LogLevel::Info,
         }
     }
 
-    pub fn warning(text: &str) -> Self
-    {
-        Self
-        {
+    pub fn warning(text: &str) -> Self {
+        Self {
             text: String::from(text),
             creation_time: Instant::now(),
-            level: LogLevel::Warning
+            level: LogLevel::Warning,
         }
     }
 }
 
-pub enum LogLevel
-{
+pub enum LogLevel {
     News,
     Info,
     Warning,

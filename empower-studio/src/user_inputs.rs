@@ -1,7 +1,5 @@
-
 #[derive(Default)]
-pub struct UserInputs
-{
+pub struct UserInputs {
     pub mouse_position: egui::Pos2,
     pub clicked_primary_mouse_button: bool,
     pub holding_primary_mouse_button: bool,
@@ -23,29 +21,26 @@ pub struct UserInputs
     pub clicked_backspace: bool,
 }
 
-pub fn get_user_inputs(ui: &egui::Ui) -> UserInputs
-{
-    let mut user_inputs = UserInputs::default();
-
-    user_inputs.mouse_position = ui.input(|i| i.pointer.latest_pos().unwrap_or_default() );
-    user_inputs.clicked_primary_mouse_button = ui.input(|i| i.pointer.primary_clicked() );
-    user_inputs.holding_primary_mouse_button = ui.input(|i| i.pointer.primary_down() );
-    user_inputs.released_primary_mouse_button = ui.input(|i| i.pointer.primary_released() );
-    user_inputs.clicked_secondary_mouse_button = ui.input(|i| i.pointer.secondary_clicked() );
-    user_inputs.holding_secondary_mouse_button = ui.input(|i| i.pointer.secondary_down() );
-    user_inputs.released_secondary_mouse_button= ui.input(|i| i.pointer.secondary_released() );
-    user_inputs.clicked_esp = ui.input(|i| { i.key_pressed(egui::Key::Escape) });
-    user_inputs.holding_ctrl = ui.input(|i| { i.modifiers.ctrl });
-    user_inputs.holding_shift = ui.input(|i| { i.modifiers.shift });
-    user_inputs.holding_alt = ui.input(|i| { i.modifiers.alt });
-    user_inputs.clicked_a = ui.input(|i| { i.key_pressed(egui::Key::A) });
-    user_inputs.clicked_s = ui.input(|i| { i.key_pressed(egui::Key::S) });
-    user_inputs.clicked_d = ui.input(|i| { i.key_pressed(egui::Key::D) });
-    user_inputs.clicked_enter = ui.input(|i| { i.key_pressed(egui::Key::Enter) });
-    user_inputs.clicked_up_arrow =  ui.input(|i| { i.key_pressed(egui::Key::ArrowUp) });
-    user_inputs.clicked_down_arrow =  ui.input(|i| { i.key_pressed(egui::Key::ArrowDown) });
-    user_inputs.clicked_delete =  ui.input(|i| { i.key_pressed(egui::Key::Delete) });
-    user_inputs.clicked_backspace =  ui.input(|i| { i.key_pressed(egui::Key::Backspace) });
-
-    user_inputs
+pub fn get_user_inputs(ui: &egui::Ui) -> UserInputs {
+    ui.input(|i| UserInputs {
+        mouse_position: i.pointer.latest_pos().unwrap_or_default(),
+        clicked_primary_mouse_button: i.pointer.primary_clicked(),
+        holding_primary_mouse_button: i.pointer.primary_down(),
+        released_primary_mouse_button: i.pointer.primary_released(),
+        clicked_secondary_mouse_button: i.pointer.secondary_clicked(),
+        holding_secondary_mouse_button: i.pointer.secondary_down(),
+        released_secondary_mouse_button: i.pointer.secondary_released(),
+        clicked_esp: i.key_pressed(egui::Key::Escape),
+        holding_ctrl: i.modifiers.ctrl,
+        holding_shift: i.modifiers.shift,
+        holding_alt: i.modifiers.alt,
+        clicked_a: i.key_pressed(egui::Key::A),
+        clicked_s: i.key_pressed(egui::Key::S),
+        clicked_d: i.key_pressed(egui::Key::D),
+        clicked_enter: i.key_pressed(egui::Key::Enter),
+        clicked_up_arrow: i.key_pressed(egui::Key::ArrowUp),
+        clicked_down_arrow: i.key_pressed(egui::Key::ArrowDown),
+        clicked_delete: i.key_pressed(egui::Key::Delete),
+        clicked_backspace: i.key_pressed(egui::Key::Backspace),
+    })
 }
