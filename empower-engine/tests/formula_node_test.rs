@@ -1,7 +1,7 @@
 use empower_engine::{
     compiler::{CompileSettings, Program, compile},
     executor::{Executor, ExecutorSettings},
-    node_graph::node::node_kind::{FormulaNode, LoopNode, MathGraphNode, PrintNode},
+    node_graph::node::node_kind::{FormulaNode, ListNode, LoopNode, MathGraphNode, PrintNode},
     project::Project,
     value::Value,
 };
@@ -399,4 +399,221 @@ fn show_math_graph_rejects_multi_parameter_function() {
     while executor.is_running() {
         executor.run(None);
     }
+}
+
+#[test]
+fn refresh_node_disconnects_incompatible_connections_in_place() {
+    let mut project = Project::new();
+    let graph = project
+        .assets
+        .get_node_graph_mut(&project.entry_graph)
+        .unwrap();
+
+    // Same output port name "result", changing type from MathFunction -> Float.
+    let formula = graph.add_node(FormulaNode::from_expression("result(x) = sin(x)"), None);
+    let math_graph = graph.add_node(MathGraphNode, None);
+    let print = graph.add_node(PrintNode, None);
+
+    let output_port = formula.output_port_keys[0];
+    graph
+        .add_connection(&output_port, &math_graph.input_port_keys[1])
+        .unwrap();
+    graph
+        .add_connection(&output_port, &print.input_port_keys[1])
+        .unwrap();
+
+    {
+        let node = graph.nodes.get_mut(&formula.node_key).unwrap();
+        node.kind
+            .as_any_mut()
+            .downcast_mut::<FormulaNode>()
+            .unwrap()
+            .set_expression("sin(x)");
+    }
+    graph.refresh_node(&formula.node_key);
+
+    // MathGraphNode does not accept Float so its connection is removed; PrintNode still accepts Float.
+    assert!(
+        !graph
+            .connections_in
+            .contains_key(&math_graph.input_port_keys[1])
+    );
+    assert_eq!(
+        graph.connections_in.get(&print.input_port_keys[1]),
+        Some(&output_port)
+    );
+
+    // Changing ListNode value_type disconnects incompatible upstream Float wire.
+    let float_source = graph.add_node(FormulaNode::from_expression("1.5"), None);
+    let list = graph.add_node(ListNode::new(), None);
+    {
+        let node = graph.nodes.get_mut(&list.node_key).unwrap();
+        node.kind
+            .as_any_mut()
+            .downcast_mut::<ListNode>()
+            .unwrap()
+            .value_type = "float".to_string();
+    }
+    graph.refresh_node(&list.node_key);
+    let list_first_input = graph.nodes.get(&list.node_key).unwrap().input_port_keys[0];
+    graph
+        .add_connection(&float_source.output_port_keys[0], &list_first_input)
+        .unwrap();
+
+    {
+        let node = graph.nodes.get_mut(&list.node_key).unwrap();
+        node.kind
+            .as_any_mut()
+            .downcast_mut::<ListNode>()
+            .unwrap()
+            .value_type = "integer".to_string();
+    }
+    graph.refresh_node(&list.node_key);
+    assert!(!graph.connections_in.contains_key(&list_first_input));
+}
+
+#[test]
+fn formula_node_supports_diamond_dependencies_self_cycles_and_serialization() {
+    // Diamond DAG: base -> left & right -> combined -> print
+    let mut project = Project::new();
+    {
+        let graph = project
+            .assets
+            .get_node_graph_mut(&project.entry_graph)
+            .unwrap();
+        let start = graph.get_node_handle(graph.start_node_key);
+        let base = graph.add_node(FormulaNode::from_expression("3"), None);
+        let left = graph.add_node(FormulaNode::from_expression("a * 2"), None);
+        let right = graph.add_node(FormulaNode::from_expression("b + 4"), None);
+        let combined = graph.add_node(FormulaNode::from_expression("x + y"), None);
+        let print = graph.add_node(PrintNode, None);
+
+        graph
+            .add_connection(&base.output_port_keys[0], &left.input_port_keys[0])
+            .unwrap();
+        graph
+            .add_connection(&base.output_port_keys[0], &right.input_port_keys[0])
+            .unwrap();
+        graph
+            .add_connection(&left.output_port_keys[0], &combined.input_port_keys[0])
+            .unwrap();
+        graph
+            .add_connection(&right.output_port_keys[0], &combined.input_port_keys[1])
+            .unwrap();
+        graph
+            .add_connection(&start.output_port_keys[0], &print.input_port_keys[0])
+            .unwrap();
+        graph
+            .add_connection(&combined.output_port_keys[0], &print.input_port_keys[1])
+            .unwrap();
+    }
+    assert_eq!(run_project_outputs(&mut project), vec!["13.0"]);
+
+    // 1-node self-cycle fails cleanly.
+    let mut self_cycle_project = Project::new();
+    {
+        let graph = self_cycle_project
+            .assets
+            .get_node_graph_mut(&self_cycle_project.entry_graph)
+            .unwrap();
+        let start = graph.get_node_handle(graph.start_node_key);
+        let loop_back = graph.add_node(FormulaNode::from_expression("a + 1"), None);
+        let print = graph.add_node(PrintNode, None);
+
+        graph
+            .add_connection(
+                &loop_back.output_port_keys[0],
+                &loop_back.input_port_keys[0],
+            )
+            .unwrap();
+        graph
+            .add_connection(&start.output_port_keys[0], &print.input_port_keys[0])
+            .unwrap();
+        graph
+            .add_connection(&loop_back.output_port_keys[0], &print.input_port_keys[1])
+            .unwrap();
+    }
+    assert!(compile(&mut self_cycle_project, &CompileSettings::new()).is_err());
+
+    // NodeGraph JSON roundtrip and node cloning preserve FormulaNode in both modes.
+    let mut serial_project = Project::new();
+    let graph = serial_project
+        .assets
+        .get_node_graph_mut(&serial_project.entry_graph)
+        .unwrap();
+    let expression_node = graph.add_node(FormulaNode::from_expression("a + b"), None);
+    let function_node = graph.add_node(FormulaNode::from_expression("f(x) = sin(x) * k"), None);
+    let copied_function_node = graph.create_node_copy(&function_node.node_key);
+    assert_eq!(
+        graph
+            .nodes
+            .get(&copied_function_node)
+            .unwrap()
+            .output_port_keys
+            .len(),
+        1
+    );
+
+    let restored = empower_engine::node_graph::NodeGraph::from_json(&graph.to_json()).unwrap();
+    assert_eq!(
+        restored
+            .nodes
+            .get(&expression_node.node_key)
+            .unwrap()
+            .input_port_keys
+            .len(),
+        2
+    );
+    assert_eq!(
+        restored
+            .nodes
+            .get(&function_node.node_key)
+            .unwrap()
+            .input_port_keys
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn loop_node_can_capture_counter_into_math_function() {
+    let mut project = Project::new();
+    {
+        let graph = project
+            .assets
+            .get_node_graph_mut(&project.entry_graph)
+            .unwrap();
+        let start = graph.get_node_handle(graph.start_node_key);
+        let loop_node = graph.add_node(LoopNode::ranged(), None);
+        let function = graph.add_node(FormulaNode::from_expression("f(x) = x + offset"), None);
+        let print = graph.add_node(PrintNode, None);
+
+        graph
+            .set_port_value(loop_node.input_port_keys[1], Value::Integer(0))
+            .unwrap();
+        graph
+            .set_port_value(loop_node.input_port_keys[2], Value::Integer(1))
+            .unwrap();
+        graph
+            .set_port_value(loop_node.input_port_keys[3], Value::Integer(2))
+            .unwrap();
+
+        graph
+            .add_connection(&start.output_port_keys[0], &loop_node.input_port_keys[0])
+            .unwrap();
+        graph
+            .add_connection(&loop_node.output_port_keys[0], &print.input_port_keys[0])
+            .unwrap();
+        graph
+            .add_connection(&loop_node.output_port_keys[2], &function.input_port_keys[0])
+            .unwrap();
+        graph
+            .add_connection(&function.output_port_keys[0], &print.input_port_keys[1])
+            .unwrap();
+    }
+
+    assert_eq!(
+        run_project_outputs(&mut project),
+        vec!["f(1 parameter(s))", "f(1 parameter(s))"]
+    );
 }

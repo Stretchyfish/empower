@@ -201,6 +201,15 @@ mod tests {
                         )
                         .x + 2.0 * PADDING
                 );
+
+                let mut short_formula = FormulaNode::from_expression("a");
+                let mut long_formula = FormulaNode::from_expression(
+                    "f(x) = sin(x * freq) * amp + cos(x * phase) * decay + offset",
+                );
+                let short_layout = NodeLayout::measure(ui, &mut short_formula, "formula");
+                let long_layout = NodeLayout::measure(ui, &mut long_formula, "formula");
+                assert!(long_layout.size.x > short_layout.size.x);
+                assert!(long_layout.size.x <= grid_ceil(480.0 + 2.0 * PADDING));
             });
         });
     }

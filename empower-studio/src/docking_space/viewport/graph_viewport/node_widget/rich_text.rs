@@ -251,48 +251,70 @@ fn extract_exponent_slice(text: &str, after_caret: usize) -> Option<(&str, usize
     let start = after_caret + trimmed_offset;
     let remaining = &text[start..];
 
-    if remaining.starts_with('(') {
-        let mut depth = 0usize;
-        for (offset, character) in remaining.char_indices() {
-            match character {
-                '(' => depth += 1,
-                ')' => {
-                    depth -= 1;
-                    if depth == 0 {
-                        let inner = &remaining[1..offset];
-                        return Some((inner, start + offset + 1));
-                    }
+    let (slice, end) = if remaining.starts_with('(') {
+        let close_offset = find_matching_close_parenthesis(remaining)?;
+        (&remaining[1..close_offset], start + close_offset + 1)
+    } else {
+        let bytes = text.as_bytes();
+        let mut end = start;
+        if bytes.get(end) == Some(&b'-') {
+            end += 1;
+        }
+
+        let token_start = end;
+        if let Some(&first) = bytes.get(end) {
+            if first.is_ascii_digit() || first == b'.' {
+                while end < bytes.len() && (bytes[end].is_ascii_digit() || bytes[end] == b'.') {
+                    end += 1;
                 }
-                _ => {}
+            } else if first.is_ascii_alphabetic() || first == b'_' {
+                while end < bytes.len()
+                    && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_')
+                {
+                    end += 1;
+                }
+                // Include balanced call arguments so `2^sin(x)` superscripts the full call.
+                let after_identifier = &text[end..];
+                if let Some(open_offset) =
+                    after_identifier.find(|character: char| !character.is_whitespace())
+                    && after_identifier[open_offset..].starts_with('(')
+                {
+                    let call_start = end + open_offset;
+                    let close_offset = find_matching_close_parenthesis(&text[call_start..])?;
+                    end = call_start + close_offset + 1;
+                }
             }
         }
+
+        if end <= token_start {
+            return None;
+        }
+        (&text[start..end], end)
+    };
+
+    // Chained powers like `2^3^2` fall back to explicit `^` to avoid ambiguous `2³²`.
+    if text[end..].trim_start().starts_with('^') {
         return None;
     }
 
-    let bytes = text.as_bytes();
-    let mut end = start;
-    if bytes.get(end) == Some(&b'-') {
-        end += 1;
-    }
+    Some((slice, end))
+}
 
-    let token_start = end;
-    if let Some(&first) = bytes.get(end) {
-        if first.is_ascii_digit() || first == b'.' {
-            while end < bytes.len() && (bytes[end].is_ascii_digit() || bytes[end] == b'.') {
-                end += 1;
+fn find_matching_close_parenthesis(text_starting_with_open: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    for (offset, character) in text_starting_with_open.char_indices() {
+        match character {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(offset);
+                }
             }
-        } else if first.is_ascii_alphabetic() || first == b'_' {
-            while end < bytes.len() && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_') {
-                end += 1;
-            }
+            _ => {}
         }
     }
-
-    if end > token_start {
-        Some((&text[start..end], end))
-    } else {
-        None
-    }
+    None
 }
 
 #[cfg(test)]
@@ -316,5 +338,33 @@ mod tests {
         let source = "f(x) = sqrt(x^2 + 1) * pi - 3^(n + 1)";
         let job = build_editing_layout_job(source, RichTextMode::Math, false);
         assert_eq!(job.text, source);
+
+        let plain_job = build_editing_layout_job(source, RichTextMode::Plain, true);
+        assert_eq!(plain_job.text, source);
+        assert_eq!(plain_job.sections[0].format.color, VARIABLE_COLOR);
+
+        let error_job = build_editing_layout_job("sin(x", RichTextMode::Math, true);
+        assert_eq!(error_job.text, "sin(x");
+        assert_eq!(error_job.sections[0].format.color, ERROR_COLOR);
+    }
+
+    #[test]
+    fn pretty_math_handles_function_exponents_chained_powers_and_unclosed_parens() {
+        let function_exponent = build_pretty_math_layout_job("2^sin(x)");
+        assert_eq!(function_exponent.text, "2sin(x)");
+        assert!(
+            function_exponent.sections[1..]
+                .iter()
+                .all(|section| section.format.valign == egui::Align::TOP)
+        );
+
+        let chained = build_pretty_math_layout_job("2^3^2");
+        assert!(chained.text.contains('^'));
+
+        let negative = build_pretty_math_layout_job("x^-2");
+        assert_eq!(negative.text, "x−2");
+
+        let unclosed = build_pretty_math_layout_job("x^(2 + 1");
+        assert_eq!(unclosed.text, "x^(2 + 1");
     }
 }

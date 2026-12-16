@@ -167,15 +167,10 @@ fn compile_node_chain(
     node_key: &NodeGraphKey,
     project_state: &ProjectState,
 ) -> Result<(), String> {
+    ctx.active_data_nodes.insert(*node_key);
     while let Some(other_node) =
         check_if_node_needs_another_node_compiled_first(ctx, node_key, node_graph)
     {
-        if !ctx.active_data_nodes.insert(*node_key) && other_node == *node_key {
-            return Err(format!(
-                "Cyclic data dependency detected involving node {}",
-                other_node
-            ));
-        }
         if ctx.active_data_nodes.contains(&other_node) {
             ctx.active_data_nodes.remove(node_key);
             return Err(format!(
@@ -184,10 +179,13 @@ fn compile_node_chain(
             ));
         }
 
-        let result = compile_node_chain(ctx, assets, node_graph, &other_node, project_state);
-        ctx.active_data_nodes.remove(node_key);
-        result?;
+        if let Err(error) = compile_node_chain(ctx, assets, node_graph, &other_node, project_state)
+        {
+            ctx.active_data_nodes.remove(node_key);
+            return Err(error);
+        }
     }
+    ctx.active_data_nodes.remove(node_key);
 
     let (node, inputs, outputs) = node_graph
         .get_node_input_output(*node_key)

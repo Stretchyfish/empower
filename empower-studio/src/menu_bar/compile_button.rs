@@ -449,29 +449,7 @@ fn instruction_as_layout_job(instruction: &Instruction) -> egui::text::LayoutJob
                     ..Default::default()
                 },
             );
-            job.append(", [", 0.0, egui::TextFormat::default());
-            for (index, input) in inputs.iter().enumerate() {
-                if index > 0 {
-                    job.append(", ", 0.0, egui::TextFormat::default());
-                }
-                job.append(
-                    input.to_string().as_str(),
-                    0.0,
-                    egui::TextFormat {
-                        color: REGISTER_ADDRESS_TEXT_COLOR,
-                        ..Default::default()
-                    },
-                );
-            }
-            job.append("] -> ", 0.0, egui::TextFormat::default());
-            job.append(
-                output.to_string().as_str(),
-                0.0,
-                egui::TextFormat {
-                    color: REGISTER_ADDRESS_TEXT_COLOR,
-                    ..Default::default()
-                },
-            );
+            append_register_list(&mut job, inputs, *output);
             job.append(" )", 0.0, egui::TextFormat::default());
         }
         Instruction::CreateMathFunction {
@@ -490,32 +468,36 @@ fn instruction_as_layout_job(instruction: &Instruction) -> egui::text::LayoutJob
                     ..Default::default()
                 },
             );
-            job.append(", [", 0.0, egui::TextFormat::default());
-            for (index, input) in captured_inputs.iter().enumerate() {
-                if index > 0 {
-                    job.append(", ", 0.0, egui::TextFormat::default());
-                }
-                job.append(
-                    input.to_string().as_str(),
-                    0.0,
-                    egui::TextFormat {
-                        color: REGISTER_ADDRESS_TEXT_COLOR,
-                        ..Default::default()
-                    },
-                );
-            }
-            job.append("] -> ", 0.0, egui::TextFormat::default());
-            job.append(
-                output.to_string().as_str(),
-                0.0,
-                egui::TextFormat {
-                    color: REGISTER_ADDRESS_TEXT_COLOR,
-                    ..Default::default()
-                },
-            );
+            append_register_list(&mut job, captured_inputs, *output);
             job.append(" )", 0.0, egui::TextFormat::default());
         }
     }
 
     job
+}
+
+fn append_register_list(job: &mut egui::text::LayoutJob, inputs: &[i32], output: i32) {
+    job.append(", [", 0.0, egui::TextFormat::default());
+    for (index, input) in inputs.iter().enumerate() {
+        if index > 0 {
+            job.append(", ", 0.0, egui::TextFormat::default());
+        }
+        job.append(
+            input.to_string().as_str(),
+            0.0,
+            egui::TextFormat {
+                color: REGISTER_ADDRESS_TEXT_COLOR,
+                ..Default::default()
+            },
+        );
+    }
+    job.append("] -> ", 0.0, egui::TextFormat::default());
+    job.append(
+        output.to_string().as_str(),
+        0.0,
+        egui::TextFormat {
+            color: REGISTER_ADDRESS_TEXT_COLOR,
+            ..Default::default()
+        },
+    );
 }

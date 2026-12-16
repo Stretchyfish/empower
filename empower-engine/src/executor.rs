@@ -129,15 +129,12 @@ impl Executor {
 
                                 window_got_closed = ui.input(|i| i.viewport().close_requested());
 
-                                let plot = match content {
-                                    MathGraphContent::Points(_) => {
-                                        Plot::new("My Plot").legend(Legend::default())
-                                    }
-                                    MathGraphContent::Function(_) => Plot::new("My Plot")
-                                        .legend(Legend::default())
+                                let mut plot = Plot::new(window_name).legend(Legend::default());
+                                if matches!(content, MathGraphContent::Function(_)) {
+                                    plot = plot
                                         .default_x_bounds(-10.0, 10.0)
-                                        .default_y_bounds(-10.0, 10.0),
-                                };
+                                        .default_y_bounds(-10.0, 10.0);
+                                }
 
                                 plot.show(ui, |plot_ui| match content {
                                     MathGraphContent::Points(points) => {
@@ -148,12 +145,14 @@ impl Executor {
                                     }
                                     MathGraphContent::Function(function) => {
                                         let bounds = plot_ui.plot_bounds();
-                                        let (min_x, max_x) = if bounds.is_valid_x() {
+                                        let (minimum_x, maximum_x) = if bounds.is_valid_x() {
                                             (*bounds.range_x().start(), *bounds.range_x().end())
                                         } else {
                                             (-10.0, 10.0)
                                         };
-                                        let samples = sample_math_function(function, min_x, max_x, 512);
+                                        let samples = sample_math_function(
+                                            function, minimum_x, maximum_x, 512,
+                                        );
                                         plot_ui.line(Line::new(
                                             function.name.clone(),
                                             PlotPoints::from(samples),
@@ -373,23 +372,11 @@ impl Executor {
                         inputs,
                         output,
                     } => {
-                        let input_values: Vec<f32> = inputs
-                            .iter()
-                            .map(|register_address| {
-                                match frame
-                                    .value_registers
-                                    .get(register_address)
-                                    .expect("missing input register when evaluating formula")
-                                {
-                                    Value::Float(value) => *value,
-                                    Value::Integer(value) => *value as f32,
-                                    other => panic!(
-                                        "unsupported value type '{}' in EvaluateFormula",
-                                        other.type_string()
-                                    ),
-                                }
-                            })
-                            .collect();
+                        let input_values = read_numeric_registers(
+                            &frame.value_registers,
+                            inputs,
+                            "EvaluateFormula",
+                        );
 
                         let result = evaluate_formula(operations, &input_values)
                             .expect("runtime error while evaluating formula");
@@ -402,21 +389,11 @@ impl Executor {
                         captured_inputs,
                         output,
                     } => {
-                        let captured_values: Vec<f32> = captured_inputs
-                            .iter()
-                            .map(|register_address| {
-                                match frame.value_registers.get(register_address).expect(
-                                    "missing captured input register when creating math function",
-                                ) {
-                                    Value::Float(value) => *value,
-                                    Value::Integer(value) => *value as f32,
-                                    other => panic!(
-                                        "unsupported value type '{}' in CreateMathFunction",
-                                        other.type_string()
-                                    ),
-                                }
-                            })
-                            .collect();
+                        let captured_values = read_numeric_registers(
+                            &frame.value_registers,
+                            captured_inputs,
+                            "CreateMathFunction",
+                        );
 
                         let function = MathFunction {
                             name: name.clone(),
@@ -545,24 +522,60 @@ enum MathGraphContent {
     Function(MathFunction),
 }
 
+fn read_numeric_registers(
+    value_registers: &HashMap<i32, Value>,
+    register_addresses: &[i32],
+    instruction_name: &str,
+) -> Vec<f32> {
+    register_addresses
+        .iter()
+        .map(|register_address| {
+            match value_registers
+                .get(register_address)
+                .unwrap_or_else(|| panic!("missing input register in {}", instruction_name))
+            {
+                Value::Float(value) => *value,
+                Value::Integer(value) => *value as f32,
+                other => panic!(
+                    "unsupported value type '{}' in {}",
+                    other.type_string(),
+                    instruction_name
+                ),
+            }
+        })
+        .collect()
+}
+
 fn sample_math_function(
     function: &MathFunction,
     minimum_x: f64,
     maximum_x: f64,
     sample_count: usize,
 ) -> Vec<[f64; 2]> {
+    if sample_count == 0 {
+        return Vec::new();
+    }
+
+    let clamped_minimum = minimum_x.clamp(f32::MIN as f64, f32::MAX as f64);
+    let clamped_maximum = maximum_x.clamp(f32::MIN as f64, f32::MAX as f64);
     let mut points = Vec::with_capacity(sample_count);
     let mut input_buffer = Vec::with_capacity(1 + function.captured_values.len());
-    let span = maximum_x - minimum_x;
+    let mut stack_buffer = Vec::with_capacity(8);
 
     for step in 0..sample_count {
-        let fraction = step as f64 / (sample_count.saturating_sub(1).max(1)) as f64;
-        let x = minimum_x + span * fraction;
-        let y = match function.evaluate_with_buffer(&[x as f32], &mut input_buffer) {
-            Ok(value) => value as f64,
-            // Break the plotted curve cleanly across out-of-domain points (e.g. sqrt(-1), 1/0).
-            Err(_) => f64::NAN,
+        let fraction = if sample_count == 1 {
+            0.0
+        } else {
+            step as f64 / (sample_count - 1) as f64
         };
+        let x = clamped_minimum + (clamped_maximum - clamped_minimum) * fraction;
+        let y =
+            match function.evaluate_with_buffers(&[x as f32], &mut input_buffer, &mut stack_buffer)
+            {
+                Ok(value) => value as f64,
+                // Break the plotted curve cleanly across out-of-domain points (e.g. sqrt(-1), 1/0).
+                Err(_) => f64::NAN,
+            };
         points.push([x, y]);
     }
 
@@ -581,4 +594,52 @@ enum ExecutionAction {
     // RemoveFrame( FrameIndex ), // @TODO, add this back with a "stop" node
     AddPointer(FrameIndex, PointerIndex, InstructionAddress),
     RemovePointer(FrameIndex, PointerIndex),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::compiler::formula::{ParsedFormula, parse_formula_input};
+
+    fn make_function(expression: &str, captured_values: Vec<f32>) -> MathFunction {
+        let ParsedFormula::Function(compiled) = parse_formula_input(expression).unwrap() else {
+            panic!("expected function");
+        };
+        MathFunction {
+            name: compiled.name,
+            parameter_count: compiled.parameters.len(),
+            operations: compiled.operations,
+            captured_values,
+        }
+    }
+
+    #[test]
+    fn sample_math_function_evaluates_captured_values_and_domain_gaps() {
+        let linear = make_function("f(x) = x * scale + offset", vec![2.0, 1.0]);
+        let points = sample_math_function(&linear, 0.0, 4.0, 5);
+        assert_eq!(
+            points,
+            vec![[0.0, 1.0], [1.0, 3.0], [2.0, 5.0], [3.0, 7.0], [4.0, 9.0]]
+        );
+
+        let root = make_function("r(x) = sqrt(x)", vec![]);
+        let root_points = sample_math_function(&root, -4.0, 4.0, 3);
+        assert!(root_points[0][1].is_nan());
+        assert_eq!(root_points[1], [0.0, 0.0]);
+        assert_eq!(root_points[2], [4.0, 2.0]);
+    }
+
+    #[test]
+    fn sample_math_function_handles_degenerate_counts_and_extreme_bounds() {
+        let identity = make_function("f(x) = x", vec![]);
+        assert!(sample_math_function(&identity, -1.0, 1.0, 0).is_empty());
+        assert_eq!(
+            sample_math_function(&identity, 2.5, 5.0, 1),
+            vec![[2.5, 2.5]]
+        );
+
+        let extreme = sample_math_function(&identity, -1e308, 1e308, 4);
+        assert_eq!(extreme.len(), 4);
+        assert!(extreme.iter().all(|[x, _]| x.is_finite()));
+    }
 }

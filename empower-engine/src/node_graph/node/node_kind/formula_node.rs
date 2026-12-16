@@ -18,9 +18,9 @@ use crate::{
 #[derive(Serialize, Deserialize, Clone)]
 pub struct FormulaNode {
     pub expression: String,
-    #[serde(default)]
+    #[serde(skip)]
     cached_variables: Vec<String>,
-    #[serde(default)]
+    #[serde(skip)]
     cached_function_name: Option<String>,
 }
 
@@ -30,19 +30,33 @@ impl FormulaNode {
     }
 
     pub fn from_expression(expression: impl Into<String>) -> Self {
-        let expression = expression.into();
-        let (cached_variables, cached_function_name) = match parse_formula_input(&expression) {
-            Ok(ParsedFormula::Expression(compiled)) => (compiled.variables, None),
-            Ok(ParsedFormula::Function(compiled)) => {
-                (compiled.captured_variables, Some(compiled.name))
-            }
-            Err(_) => (Vec::new(), None),
+        let mut node = Self {
+            expression: expression.into(),
+            cached_variables: Vec::new(),
+            cached_function_name: None,
         };
+        node.sync_cached_signature();
+        node
+    }
 
-        Self {
-            expression,
-            cached_variables,
-            cached_function_name,
+    pub fn set_expression(&mut self, expression: impl Into<String>) {
+        self.expression = expression.into();
+        self.sync_cached_signature();
+    }
+
+    pub fn sync_cached_signature(&mut self) {
+        if let Some((variables, function_name)) = parse_signature(&self.expression) {
+            self.cached_variables = variables;
+            self.cached_function_name = function_name;
+        }
+    }
+}
+
+fn parse_signature(expression: &str) -> Option<(Vec<String>, Option<String>)> {
+    match parse_formula_input(expression).ok()? {
+        ParsedFormula::Expression(compiled) => Some((compiled.variables, None)),
+        ParsedFormula::Function(compiled) => {
+            Some((compiled.captured_variables, Some(compiled.name)))
         }
     }
 }
@@ -61,17 +75,7 @@ impl NodeKind for FormulaNode {
 
     fn settings(&mut self) -> Vec<SettingsKind<'_>> {
         // Keep the last valid signature so mid-keystroke syntax errors do not drop wires.
-        match parse_formula_input(&self.expression) {
-            Ok(ParsedFormula::Expression(compiled)) => {
-                self.cached_variables = compiled.variables;
-                self.cached_function_name = None;
-            }
-            Ok(ParsedFormula::Function(compiled)) => {
-                self.cached_variables = compiled.captured_variables;
-                self.cached_function_name = Some(compiled.name);
-            }
-            Err(_) => {}
-        }
+        self.sync_cached_signature();
 
         vec![SettingsKind::RichText {
             value: &mut self.expression,
@@ -80,10 +84,9 @@ impl NodeKind for FormulaNode {
     }
 
     fn input_port_definitions(&self) -> Vec<PortDefinition> {
-        let parsed = parse_formula_input(&self.expression).ok();
+        let parsed = parse_signature(&self.expression);
         let variables: &[String] = match parsed.as_ref() {
-            Some(ParsedFormula::Expression(compiled)) => &compiled.variables,
-            Some(ParsedFormula::Function(compiled)) => &compiled.captured_variables,
+            Some((variables, _)) => variables,
             None => &self.cached_variables,
         };
 
@@ -99,10 +102,9 @@ impl NodeKind for FormulaNode {
     }
 
     fn output_port_definitions(&self) -> Vec<PortDefinition> {
-        let parsed = parse_formula_input(&self.expression).ok();
+        let parsed = parse_signature(&self.expression);
         let function_name: Option<&str> = match parsed.as_ref() {
-            Some(ParsedFormula::Expression(_)) => None,
-            Some(ParsedFormula::Function(compiled)) => Some(compiled.name.as_str()),
+            Some((_, function_name)) => function_name.as_deref(),
             None => self.cached_function_name.as_deref(),
         };
 
@@ -125,6 +127,10 @@ impl NodeKind for FormulaNode {
         _: &Assets,
         _: &ProjectState,
     ) -> Result<CompilePlan, String> {
+        let output_register = *output
+            .first()
+            .ok_or_else(|| "Formula node is missing an output register".to_string())?;
+
         match parse_formula_input(&self.expression)? {
             ParsedFormula::Expression(compiled) => {
                 if input.len() != compiled.variables.len() {
@@ -140,7 +146,7 @@ impl NodeKind for FormulaNode {
                     steps: vec![CompilePlanStep::Emit(Instruction::EvaluateFormula {
                         operations: compiled.operations,
                         inputs: input.to_vec(),
-                        output: output[0],
+                        output: output_register,
                     })],
                 })
             }
@@ -160,7 +166,7 @@ impl NodeKind for FormulaNode {
                         parameter_count: compiled.parameters.len(),
                         operations: compiled.operations,
                         captured_inputs: input.to_vec(),
-                        output: output[0],
+                        output: output_register,
                     })],
                 })
             }
