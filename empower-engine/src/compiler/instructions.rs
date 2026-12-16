@@ -1,4 +1,8 @@
-use crate::{assets::AssetId, compiler::RegisterAddress, value::Value};
+use crate::{
+    assets::AssetId,
+    compiler::{RegisterAddress, formula::FormulaOperation},
+    value::Value,
+};
 
 pub type InstructionSet = Vec<Instruction>;
 
@@ -24,6 +28,18 @@ pub enum Instruction {
     ShowMathGraph(RegisterAddress),
     ReadFile(RegisterAddress, Value),
     ReadAsset(RegisterAddress, AssetId),
+    EvaluateFormula {
+        operations: Vec<FormulaOperation>,
+        inputs: Vec<RegisterAddress>,
+        output: RegisterAddress,
+    },
+    CreateMathFunction {
+        name: String,
+        parameter_count: usize,
+        operations: Vec<FormulaOperation>,
+        captured_inputs: Vec<RegisterAddress>,
+        output: RegisterAddress,
+    },
     Fork(InstructionAddress),
     Join,
 }
@@ -109,6 +125,30 @@ impl std::fmt::Display for Instruction {
                     f,
                     "ReadAsset( r_addr: {}, asset_id: {})",
                     register_address, asset_id
+                )
+            }
+            Instruction::EvaluateFormula {
+                operations,
+                inputs,
+                output,
+            } => {
+                write!(
+                    f,
+                    "EvaluateFormula( operations: {:?}, inputs: {:?}, r_addr: {})",
+                    operations, inputs, output
+                )
+            }
+            Instruction::CreateMathFunction {
+                name,
+                parameter_count,
+                operations,
+                captured_inputs,
+                output,
+            } => {
+                write!(
+                    f,
+                    "CreateMathFunction( name: {}, parameter_count: {}, operations: {:?}, captured_inputs: {:?}, r_addr: {})",
+                    name, parameter_count, operations, captured_inputs, output
                 )
             }
         }

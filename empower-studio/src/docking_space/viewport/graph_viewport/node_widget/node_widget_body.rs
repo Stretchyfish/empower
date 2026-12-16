@@ -16,6 +16,7 @@ use crate::docking_space::viewport::graph_viewport::{
 const NODE_BODY_COLOR: egui::Color32 = egui::Color32::from_rgb(63, 63, 63);
 
 use super::layout::{NodeLayout, SETTING_ROW_HEIGHT};
+use super::rich_text::show_rich_text_edit;
 
 const NODE_EDIT_GAP: f32 = 10.0;
 const NODE_EDIT_AND_LABEL_BUFFER: f32 = 20.0;
@@ -160,6 +161,23 @@ fn show_setting(
                     egui::TextEdit::singleline(value).font(egui::FontId::proportional(30.0)),
                 )
                 .changed()
+        }
+        SettingsKind::RichText { value, mode } => {
+            let mut row_ui = setting_row(
+                ui,
+                row_position,
+                node_width - NODE_EDIT_AND_LABEL_BUFFER * 2.0,
+                row_height,
+                egui::Align::Center,
+            );
+            let width = row_ui.available_width();
+            show_rich_text_edit(
+                &mut row_ui,
+                (graph_viewport_title, node_key, setting_index),
+                value,
+                mode,
+                width,
+            )
         }
         SettingsKind::FilePath { label, value } => {
             let mut row_ui = setting_row(

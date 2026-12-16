@@ -10,6 +10,7 @@ use super::GraphViewportAction;
 
 mod layout;
 mod node_widget_body;
+mod rich_text;
 pub use layout::NodeLayout;
 mod node_widget_ports;
 pub use node_widget_ports::EditablePortValue;

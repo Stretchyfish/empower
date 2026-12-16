@@ -171,120 +171,108 @@ impl NodeGraph {
     }
 
     pub fn refresh_node(&mut self, node_key: &NodeGraphKey) {
-        // @TODO, this function is still far from finished
-        // - output ports changing
-        // - check if a connection is still valid for all ports
-        // - removal of the first ports withuot overwritting all other ports (maybe?)
+        let (
+            existing_input_keys,
+            existing_output_keys,
+            new_input_definitions,
+            new_output_definitions,
+        ) = {
+            let node = self.nodes.get(node_key).unwrap();
+            (
+                node.input_port_keys.clone(),
+                node.output_port_keys.clone(),
+                node.kind.input_port_definitions(),
+                node.kind.output_port_definitions(),
+            )
+        };
 
-        let mut ports_to_replace = Vec::new();
-        let mut input_ports_to_add = Vec::new();
-        let mut output_ports_to_add = Vec::new();
-        let mut input_ports_to_remove = Vec::new();
-        let mut output_ports_to_remove = Vec::new();
-
-        {
-            let (node, input_ports, output_ports) = self.get_node_input_output(*node_key).unwrap();
-
-            let new_input_port_definitions = node.kind.input_port_definitions();
-            let new_output_port_definitions = node.kind.output_port_definitions();
-
-            for (index, new_input_port_definition) in new_input_port_definitions.iter().enumerate()
-            {
-                let port = input_ports.get(index);
-
-                if port.is_none() {
-                    input_ports_to_add.push(new_input_port_definition.clone());
-                    continue;
-                }
-
-                let port = port.as_ref().unwrap();
-
-                if port.compatability == new_input_port_definition.compatability {
-                    continue;
-                }
-
-                ports_to_replace.push((port.key, new_input_port_definition.clone()));
-            }
-
-            for (index, new_output_port_definitions) in
-                new_output_port_definitions.iter().enumerate()
-            {
-                let port = output_ports.get(index);
-
-                if port.is_none() {
-                    output_ports_to_add.push(new_output_port_definitions.clone());
-                    continue;
-                }
-
-                let port = port.as_ref().unwrap();
-
-                if port.compatability == new_output_port_definitions.compatability {
-                    continue;
-                }
-
-                ports_to_replace.push((port.key, new_output_port_definitions.clone()));
-            }
-
-            if new_input_port_definitions.len() < node.input_port_keys.len() {
-                input_ports_to_remove =
-                    node.input_port_keys[new_input_port_definitions.len()..].to_vec();
-            }
-
-            if new_output_port_definitions.len() < node.output_port_keys.len() {
-                output_ports_to_remove =
-                    node.output_port_keys[new_output_port_definitions.len()..].to_vec();
-            }
-        }
-
-        for (port_key, port_definition) in ports_to_replace {
-            self.ports
-                .insert(port_key, Port::new(port_key, *node_key, port_definition));
-        }
-
-        let mut new_input_port_keys = Vec::new();
-        for port_definition in input_ports_to_add {
-            let new_port_key = self.get_available_port_key();
-            self.ports.insert(
-                new_port_key,
-                Port::new(new_port_key, *node_key, port_definition),
-            );
-
-            new_input_port_keys.push(new_port_key);
-        }
-
-        let mut new_output_port_keys = Vec::new();
-        for port_definition in output_ports_to_add {
-            let new_port_key = self.get_available_port_key();
-            self.ports.insert(
-                new_port_key,
-                Port::new(new_port_key, *node_key, port_definition),
-            );
-
-            new_output_port_keys.push(new_port_key);
-        }
+        let (final_input_keys, removed_input_keys) =
+            self.reconcile_ports(*node_key, &existing_input_keys, new_input_definitions);
+        let (final_output_keys, removed_output_keys) =
+            self.reconcile_ports(*node_key, &existing_output_keys, new_output_definitions);
 
         let node = self.nodes.get_mut(node_key).unwrap();
-        node.input_port_keys.extend(new_input_port_keys);
-        node.output_port_keys.extend(new_output_port_keys);
+        node.input_port_keys = final_input_keys;
+        node.output_port_keys = final_output_keys;
 
-        for port_key in &input_ports_to_remove {
-            node.input_port_keys.retain(|e| e != port_key);
-            self.ports.remove(port_key);
-        }
-
-        for port_key in &output_ports_to_remove {
-            node.output_port_keys.retain(|e| e != port_key);
-            self.ports.remove(port_key);
-        }
-
-        for port_key in input_ports_to_remove {
+        for port_key in removed_input_keys {
+            self.ports.remove(&port_key);
             self.remove_connection(&port_key);
         }
 
-        for port_key in output_ports_to_remove {
+        for port_key in removed_output_keys {
+            self.ports.remove(&port_key);
             if let Some(input_port_keys) = self.connections_out.get(&port_key).cloned() {
                 for input_port_key in input_port_keys {
                     self.remove_connection(&input_port_key);
+                }
+            }
+        }
+    }
+
+    fn reconcile_ports(
+        &mut self,
+        node_key: NodeGraphKey,
+        existing_keys: &[NodeGraphKey],
+        new_definitions: Vec<PortDefinition>,
+    ) -> (Vec<NodeGraphKey>, Vec<NodeGraphKey>) {
+        let mut unmatched: Vec<(NodeGraphKey, Port)> = existing_keys
+            .iter()
+            .filter_map(|key| self.ports.get(key).cloned().map(|port| (*key, port)))
+            .collect();
+
+        let mut final_keys = Vec::with_capacity(new_definitions.len());
+
+        for definition in new_definitions {
+            let matched_index = unmatched.iter().position(|(_, existing)| {
+                existing.kind == definition.kind
+                    && existing.direction == definition.direction
+                    && existing.name == definition.name
+            });
+
+            if let Some(index) = matched_index {
+                let (port_key, existing_port) = unmatched.remove(index);
+                if existing_port.compatability != definition.compatability {
+                    let replacement = Port::new(port_key, node_key, definition);
+                    self.ports.insert(port_key, replacement);
+                    self.disconnect_incompatible_connections(port_key);
+                }
+                final_keys.push(port_key);
+            } else {
+                let new_port_key = self.get_available_port_key();
+                self.ports
+                    .insert(new_port_key, Port::new(new_port_key, node_key, definition));
+                final_keys.push(new_port_key);
+            }
+        }
+
+        let removed_keys = unmatched.into_iter().map(|(key, _)| key).collect();
+        (final_keys, removed_keys)
+    }
+
+    fn disconnect_incompatible_connections(&mut self, port_key: NodeGraphKey) {
+        let Some(port) = self.ports.get(&port_key).cloned() else {
+            return;
+        };
+
+        if let Some(&from_port_key) = self.connections_in.get(&port_key) {
+            let compatible = self
+                .ports
+                .get(&from_port_key)
+                .is_some_and(|from_port| from_port.compatible_with(&port));
+            if !compatible {
+                self.remove_connection(&port_key);
+            }
+        }
+
+        if let Some(to_port_keys) = self.connections_out.get(&port_key).cloned() {
+            for to_port_key in to_port_keys {
+                let compatible = self
+                    .ports
+                    .get(&to_port_key)
+                    .is_some_and(|to_port| port.compatible_with(to_port));
+                if !compatible {
+                    self.remove_connection(&to_port_key);
                 }
             }
         }

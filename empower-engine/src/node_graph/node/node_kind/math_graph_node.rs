@@ -1,7 +1,7 @@
 use super::NodeKind;
 use crate::{
     assets::Assets,
-    compiler::{CompilePlan, CompilePlanStep, Instruction, RegisterAddress},
+    compiler::{CompilePlan, CompilePlanStep, Instruction, RegisterAddress, formula::MathFunction},
     node_graph::port::PortDefinition,
     project::ProjectState,
     value::Value,
@@ -21,7 +21,10 @@ impl NodeKind for MathGraphNode {
             PortDefinition::new_input_execution_port(""),
             PortDefinition::new_input_data_port(
                 "math graph".to_string(),
-                vec![Value::List(Vec::new())],
+                vec![
+                    Value::List(Vec::new()),
+                    Value::MathFunction(MathFunction::default()),
+                ],
             ),
         ]
     }

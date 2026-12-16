@@ -1,7 +1,7 @@
 use super::NodeKind;
 use crate::{
     assets::Assets,
-    compiler::{CompilePlan, CompilePlanStep, Instruction, RegisterAddress},
+    compiler::{CompilePlan, CompilePlanStep, Instruction, RegisterAddress, formula::MathFunction},
     node_graph::port::PortDefinition,
     project::ProjectState,
     value::Value,
@@ -25,6 +25,7 @@ impl NodeKind for PrintNode {
                     Value::Integer(0),
                     Value::Float(0.0),
                     Value::Text(String::new()),
+                    Value::MathFunction(MathFunction::default()),
                 ],
             ),
         ]

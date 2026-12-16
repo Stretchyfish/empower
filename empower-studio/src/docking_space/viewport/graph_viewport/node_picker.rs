@@ -3,8 +3,8 @@ use std::collections::VecDeque;
 use empower_engine::node_graph::node::{
     NodeKind,
     node_kind::{
-        BranchNode, ImageNode, ListNode, LoopNode, MathGraphNode, PrintNode, ReadFileNode,
-        ShowImageNode, SubGraphNode, WaitNode,
+        BranchNode, FormulaNode, ImageNode, ListNode, LoopNode, MathGraphNode, PrintNode,
+        ReadFileNode, ShowImageNode, SubGraphNode, WaitNode,
     },
 };
 
@@ -57,6 +57,14 @@ static NODE_TYPES: &[NodeType] = &[
     NodeType {
         name: "read file",
         constructor: || Box::new(ReadFileNode::asset(None)),
+    },
+    NodeType {
+        name: "formula",
+        constructor: || Box::new(FormulaNode::new()),
+    },
+    NodeType {
+        name: "math function",
+        constructor: || Box::new(FormulaNode::from_expression("f(x) = sin(x)")),
     },
 ];
 

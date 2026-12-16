@@ -30,6 +30,8 @@ mod sub_graph_node;
 pub use sub_graph_node::SubGraphNode;
 mod read_file_node;
 pub use read_file_node::ReadFileNode;
+mod formula_node;
+pub use formula_node::FormulaNode;
 
 pub trait NodeKindClone {
     fn clone_box(&self) -> Box<dyn NodeKind>;

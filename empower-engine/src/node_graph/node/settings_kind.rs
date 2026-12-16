@@ -1,9 +1,20 @@
 use crate::assets::{AssetId, AssetKind};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RichTextMode {
+    #[default]
+    Plain,
+    Math,
+}
+
 pub enum SettingsKind<'a> {
     Text {
         label: &'a str,
         value: &'a mut String,
+    },
+    RichText {
+        value: &'a mut String,
+        mode: RichTextMode,
     },
     FilePath {
         label: &'a str,
@@ -38,6 +49,7 @@ impl SettingsKind<'_> {
     pub fn height(&self) -> f32 {
         match self {
             SettingsKind::Text { .. } => 50.0,
+            SettingsKind::RichText { .. } => 50.0,
             SettingsKind::FilePath { .. } => 50.0,
             SettingsKind::Integer { .. } => 50.0,
             SettingsKind::Slider { .. } => 50.0,
