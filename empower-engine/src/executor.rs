@@ -3,7 +3,10 @@ use std::{collections::HashMap, path::PathBuf, str::FromStr};
 
 use crate::{
     assets::AssetId,
-    compiler::{Instruction, Program, formula::evaluate_formula},
+    compiler::{
+        Instruction, Program,
+        formula::{MathFunction, evaluate_formula},
+    },
     value::Value,
 };
 
@@ -114,7 +117,7 @@ impl Executor {
                         self.window_manager.remove_window(window_name);
                         pointer.state = InstructionPointerState::Running;
                     },
-                    InstructionPointerState::ShowMathGraph( window_name, graph ) =>
+                    InstructionPointerState::ShowMathGraph( window_name, content ) =>
                     {
                         let mut window_got_closed = false;
                         ui.as_ref().unwrap().show_viewport_immediate(
@@ -126,14 +129,36 @@ impl Executor {
 
                                 window_got_closed = ui.input(|i| i.viewport().close_requested());
 
-                                Plot::new("My Plot")
-                                .legend(Legend::default())
-                                .show(ui, |plot_ui|
-                                {
-                                    plot_ui.line(Line::new(
-                                        "Graph",
-                                        PlotPoints::from(graph.clone()),
-                                    ));
+                                let plot = match content {
+                                    MathGraphContent::Points(_) => {
+                                        Plot::new("My Plot").legend(Legend::default())
+                                    }
+                                    MathGraphContent::Function(_) => Plot::new("My Plot")
+                                        .legend(Legend::default())
+                                        .default_x_bounds(-10.0, 10.0)
+                                        .default_y_bounds(-10.0, 10.0),
+                                };
+
+                                plot.show(ui, |plot_ui| match content {
+                                    MathGraphContent::Points(points) => {
+                                        plot_ui.line(Line::new(
+                                            "Graph",
+                                            PlotPoints::from(points.clone()),
+                                        ));
+                                    }
+                                    MathGraphContent::Function(function) => {
+                                        let bounds = plot_ui.plot_bounds();
+                                        let (min_x, max_x) = if bounds.is_valid_x() {
+                                            (*bounds.range_x().start(), *bounds.range_x().end())
+                                        } else {
+                                            (-10.0, 10.0)
+                                        };
+                                        let samples = sample_math_function(function, min_x, max_x, 512);
+                                        plot_ui.line(Line::new(
+                                            function.name.clone(),
+                                            PlotPoints::from(samples),
+                                        ));
+                                    }
                                 });
                             },
                         );
@@ -251,35 +276,39 @@ impl Executor {
                         }
                     }
                     Instruction::ShowMathGraph(register_address) => {
-                        let list = frame
-                            .value_registers
-                            .get(register_address)
-                            .unwrap()
-                            .as_list();
-
-                        let mut x = Vec::with_capacity(list.len());
-                        let mut y = Vec::with_capacity(list.len());
-
-                        for point_value in list {
-                            let point = match point_value {
-                                Value::Point2d(x, y) => (x, y),
-                                _ => panic!("tried to read invalid value in show math graph"),
-                            };
-
-                            x.push(point.0);
-                            y.push(point.1);
-                        }
-
-                        let graph = x
-                            .iter()
-                            .zip(y.iter())
-                            .map(|(&x1, &y1)| [x1 as f64, y1 as f64])
-                            .collect();
+                        let content = match frame.value_registers.get(register_address).unwrap() {
+                            Value::List(list) => {
+                                let mut points = Vec::with_capacity(list.len());
+                                for point_value in list {
+                                    match point_value {
+                                        Value::Point2d(x, y) => points.push([*x as f64, *y as f64]),
+                                        _ => {
+                                            panic!("tried to read invalid value in show math graph")
+                                        }
+                                    }
+                                }
+                                MathGraphContent::Points(points)
+                            }
+                            Value::MathFunction(function) => {
+                                if function.parameter_count != 1 {
+                                    panic!(
+                                        "ShowMathGraph only supports single-variable functions, got '{}' with {} parameters",
+                                        function.name, function.parameter_count
+                                    );
+                                }
+                                MathGraphContent::Function(function.clone())
+                            }
+                            other => panic!(
+                                "unsupported value type '{}' in show math graph",
+                                other.type_string()
+                            ),
+                        };
 
                         let window_name = self
                             .window_manager
                             .add_new_window("show math graph".to_string());
-                        pointer.state = InstructionPointerState::ShowMathGraph(window_name, graph);
+                        pointer.state =
+                            InstructionPointerState::ShowMathGraph(window_name, content);
                     }
                     Instruction::Add(
                         register_address_1,
@@ -365,6 +394,39 @@ impl Executor {
                         let result = evaluate_formula(operations, &input_values)
                             .expect("runtime error while evaluating formula");
                         frame.value_registers.insert(*output, Value::Float(result));
+                    }
+                    Instruction::CreateMathFunction {
+                        name,
+                        parameter_count,
+                        operations,
+                        captured_inputs,
+                        output,
+                    } => {
+                        let captured_values: Vec<f32> = captured_inputs
+                            .iter()
+                            .map(|register_address| {
+                                match frame.value_registers.get(register_address).expect(
+                                    "missing captured input register when creating math function",
+                                ) {
+                                    Value::Float(value) => *value,
+                                    Value::Integer(value) => *value as f32,
+                                    other => panic!(
+                                        "unsupported value type '{}' in CreateMathFunction",
+                                        other.type_string()
+                                    ),
+                                }
+                            })
+                            .collect();
+
+                        let function = MathFunction {
+                            name: name.clone(),
+                            parameter_count: *parameter_count,
+                            operations: operations.clone(),
+                            captured_values,
+                        };
+                        frame
+                            .value_registers
+                            .insert(*output, Value::MathFunction(function));
                     }
                 }
 
@@ -478,11 +540,40 @@ impl InstructionPointer {
     }
 }
 
+enum MathGraphContent {
+    Points(Vec<[f64; 2]>),
+    Function(MathFunction),
+}
+
+fn sample_math_function(
+    function: &MathFunction,
+    minimum_x: f64,
+    maximum_x: f64,
+    sample_count: usize,
+) -> Vec<[f64; 2]> {
+    let mut points = Vec::with_capacity(sample_count);
+    let mut input_buffer = Vec::with_capacity(1 + function.captured_values.len());
+    let span = maximum_x - minimum_x;
+
+    for step in 0..sample_count {
+        let fraction = step as f64 / (sample_count.saturating_sub(1).max(1)) as f64;
+        let x = minimum_x + span * fraction;
+        let y = match function.evaluate_with_buffer(&[x as f32], &mut input_buffer) {
+            Ok(value) => value as f64,
+            // Break the plotted curve cleanly across out-of-domain points (e.g. sqrt(-1), 1/0).
+            Err(_) => f64::NAN,
+        };
+        points.push([x, y]);
+    }
+
+    points
+}
+
 enum InstructionPointerState {
     Running,
     Sleeping(std::time::Instant),
     ShowImage(String, Option<AssetId>),
-    ShowMathGraph(String, Vec<[f64; 2]>),
+    ShowMathGraph(String, MathGraphContent),
 }
 
 enum ExecutionAction {

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::assets::AssetId;
+use crate::{assets::AssetId, compiler::formula::MathFunction};
 
 #[derive(PartialEq, PartialOrd, Debug, Clone, Serialize, Deserialize)]
 pub enum Value {
@@ -11,6 +11,7 @@ pub enum Value {
     Image(Option<AssetId>),
     Point2d(f32, f32),
     List(Vec<Value>),
+    MathFunction(MathFunction),
 }
 
 impl std::fmt::Display for Value {
@@ -24,6 +25,13 @@ impl std::fmt::Display for Value {
             Value::Point2d(x, y) => write!(f, "[{},{}]", x, y),
             Value::List(_) => f.write_str("list"),
             Value::Text(text) => f.write_str(text),
+            Value::MathFunction(function) => {
+                write!(
+                    f,
+                    "{}({} parameter(s))",
+                    function.name, function.parameter_count
+                )
+            }
         }
     }
 }
@@ -38,6 +46,7 @@ impl Value {
             Value::Point2d(_, _) => "point2d".to_string(),
             Value::List(_) => "list".to_string(),
             Value::Text(_) => "text".to_string(),
+            Value::MathFunction(_) => "math_function".to_string(),
         }
     }
 
@@ -49,6 +58,7 @@ impl Value {
             "image" => Some(Value::Image(None)),
             "point2d" => Some(Value::Point2d(0.0, 0.0)),
             "list" => Some(Value::List(Vec::new())),
+            "math_function" => Some(Value::MathFunction(MathFunction::default())),
             _ => None,
         }
     }

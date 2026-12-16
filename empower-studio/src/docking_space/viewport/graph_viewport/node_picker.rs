@@ -62,6 +62,10 @@ static NODE_TYPES: &[NodeType] = &[
         name: "formula",
         constructor: || Box::new(FormulaNode::new()),
     },
+    NodeType {
+        name: "math function",
+        constructor: || Box::new(FormulaNode::from_expression("f(x) = sin(x)")),
+    },
 ];
 
 #[derive(Clone, Default, Debug)]

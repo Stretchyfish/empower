@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum FormulaFunction {
     Sin,
     Cos,
@@ -33,7 +33,7 @@ impl FormulaFunction {
         }
     }
 
-    fn arity(self) -> usize {
+    fn expected_argument_count(self) -> usize {
         match self {
             Self::Sin
             | Self::Cos
@@ -49,7 +49,7 @@ impl FormulaFunction {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub enum FormulaOperation {
     PushConstant(f32),
     PushVariable(usize),
@@ -69,7 +69,106 @@ pub struct CompiledFormula {
     pub operations: Vec<FormulaOperation>,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CompiledMathFunction {
+    pub name: String,
+    pub parameters: Vec<String>,
+    pub captured_variables: Vec<String>,
+    pub operations: Vec<FormulaOperation>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum ParsedFormula {
+    Expression(CompiledFormula),
+    Function(CompiledMathFunction),
+}
+
+#[derive(Clone, Debug, PartialEq, PartialOrd, Serialize, Deserialize)]
+pub struct MathFunction {
+    pub name: String,
+    pub parameter_count: usize,
+    pub operations: Vec<FormulaOperation>,
+    pub captured_values: Vec<f32>,
+}
+
+impl MathFunction {
+    pub fn evaluate(&self, arguments: &[f32]) -> Result<f32, String> {
+        if arguments.len() != self.parameter_count {
+            return Err(format!(
+                "Math function '{}' expects {} argument(s), got {}",
+                self.name,
+                self.parameter_count,
+                arguments.len()
+            ));
+        }
+
+        let mut inputs = Vec::with_capacity(arguments.len() + self.captured_values.len());
+        inputs.extend_from_slice(arguments);
+        inputs.extend_from_slice(&self.captured_values);
+        evaluate_formula(&self.operations, &inputs)
+    }
+
+    pub fn evaluate_with_buffer(
+        &self,
+        arguments: &[f32],
+        input_buffer: &mut Vec<f32>,
+    ) -> Result<f32, String> {
+        if arguments.len() != self.parameter_count {
+            return Err(format!(
+                "Math function '{}' expects {} argument(s), got {}",
+                self.name,
+                self.parameter_count,
+                arguments.len()
+            ));
+        }
+
+        input_buffer.clear();
+        input_buffer.extend_from_slice(arguments);
+        input_buffer.extend_from_slice(&self.captured_values);
+        evaluate_formula(&self.operations, input_buffer)
+    }
+}
+
+impl Default for MathFunction {
+    fn default() -> Self {
+        Self {
+            name: "f".to_string(),
+            parameter_count: 1,
+            operations: vec![FormulaOperation::PushVariable(0)],
+            captured_values: Vec::new(),
+        }
+    }
+}
+
+pub fn parse_formula_input(input: &str) -> Result<ParsedFormula, String> {
+    if let Some((signature_part, body_part)) = input.split_once('=') {
+        if body_part.contains('=') {
+            return Err("Formula cannot contain more than one '='".to_string());
+        }
+        let (name, parameters) = parse_function_signature(signature_part)?;
+        let parameter_count = parameters.len();
+        let compiled_body = parse_expression_with_initial_variables(body_part, parameters.clone())?;
+        let captured_variables = compiled_body.variables[parameter_count..].to_vec();
+
+        Ok(ParsedFormula::Function(CompiledMathFunction {
+            name,
+            parameters,
+            captured_variables,
+            operations: compiled_body.operations,
+        }))
+    } else {
+        Ok(ParsedFormula::Expression(parse_formula(input)?))
+    }
+}
+
 pub fn parse_formula(input: &str) -> Result<CompiledFormula, String> {
+    parse_expression_with_initial_variables(input, Vec::new())
+}
+
+fn parse_expression_with_initial_variables(
+    input: &str,
+    initial_variables: Vec<String>,
+) -> Result<CompiledFormula, String> {
     let tokens = tokenize(input)?;
     if tokens.is_empty() {
         return Err("Formula cannot be empty".to_string());
@@ -78,7 +177,7 @@ pub fn parse_formula(input: &str) -> Result<CompiledFormula, String> {
     let mut parser = Parser {
         tokens,
         position: 0,
-        variables: Vec::new(),
+        variables: initial_variables,
         operations: Vec::new(),
     };
 
@@ -92,6 +191,97 @@ pub fn parse_formula(input: &str) -> Result<CompiledFormula, String> {
         variables: parser.variables,
         operations: parser.operations,
     })
+}
+
+fn parse_function_signature(signature: &str) -> Result<(String, Vec<String>), String> {
+    let tokens = tokenize(signature)?;
+    let mut position = 0;
+
+    let name = match tokens.get(position) {
+        Some(Token::Identifier(identifier)) => {
+            position += 1;
+            identifier.clone()
+        }
+        _ => {
+            return Err(
+                "Function signature before '=' must start with a name, e.g. f(x)".to_string(),
+            );
+        }
+    };
+
+    if matches!(name.as_str(), "pi" | "e") {
+        return Err(format!(
+            "Function name '{}' conflicts with a built-in constant",
+            name
+        ));
+    }
+
+    if !matches!(tokens.get(position), Some(Token::LeftParenthesis)) {
+        return Err(format!(
+            "Expected '(' after function name '{}', e.g. {}(x)",
+            name, name
+        ));
+    }
+    position += 1;
+
+    let mut parameters = Vec::new();
+    while !matches!(tokens.get(position), Some(Token::RightParenthesis)) {
+        let parameter_name = match tokens.get(position) {
+            Some(Token::Identifier(identifier)) => {
+                position += 1;
+                identifier.clone()
+            }
+            _ => {
+                return Err(
+                    "Expected parameter name inside function signature, e.g. f(x)".to_string(),
+                );
+            }
+        };
+
+        if matches!(parameter_name.as_str(), "pi" | "e") {
+            return Err(format!(
+                "Parameter '{}' conflicts with a built-in constant",
+                parameter_name
+            ));
+        }
+
+        if parameters.contains(&parameter_name) {
+            return Err(format!(
+                "Duplicate parameter '{}' in function signature",
+                parameter_name
+            ));
+        }
+
+        parameters.push(parameter_name);
+
+        match tokens.get(position) {
+            Some(Token::Comma) => {
+                position += 1;
+                if matches!(tokens.get(position), Some(Token::RightParenthesis)) {
+                    return Err("Unexpected trailing ',' in function signature".to_string());
+                }
+            }
+            Some(Token::RightParenthesis) => break,
+            _ => {
+                return Err("Expected ',' or ')' in function signature".to_string());
+            }
+        }
+    }
+
+    if !matches!(tokens.get(position), Some(Token::RightParenthesis)) {
+        return Err("Expected closing ')' in function signature".to_string());
+    }
+    position += 1;
+
+    if position != tokens.len() {
+        return Err("Unexpected tokens after function signature".to_string());
+    }
+
+    if parameters.is_empty() {
+        return Err("Math function must declare at least one parameter, e.g. f(x)".to_string());
+    }
+
+    Ok((name, parameters))
 }
 
 pub fn evaluate_formula(operations: &[FormulaOperation], inputs: &[f32]) -> Result<f32, String> {
@@ -473,7 +663,7 @@ impl Parser {
             ));
         }
 
-        let expected = function.arity();
+        let expected = function.expected_argument_count();
         if argument_count != expected {
             return Err(format!(
                 "Function '{}' expects {} argument(s), got {}",
@@ -563,5 +753,53 @@ mod tests {
         assert!(evaluate("sqrt(-1)", &[]).is_err());
         assert!(evaluate("clamp(5, 10, 0)", &[]).is_err());
         assert!(evaluate("(-2) ^ 0.5", &[]).is_err());
+    }
+
+    #[test]
+    fn parses_single_and_multi_parameter_math_functions() {
+        let parsed = parse_formula_input("wave(x) = sin(x * freq) * amp").unwrap();
+        let ParsedFormula::Function(compiled) = parsed else {
+            panic!("expected function");
+        };
+        assert_eq!(compiled.name, "wave");
+        assert_eq!(compiled.parameters, vec!["x"]);
+        assert_eq!(compiled.captured_variables, vec!["freq", "amp"]);
+
+        let function = MathFunction {
+            name: compiled.name,
+            parameter_count: compiled.parameters.len(),
+            operations: compiled.operations,
+            captured_values: vec![2.0, 3.0],
+        };
+        let value = function.evaluate(&[std::f32::consts::FRAC_PI_4]).unwrap();
+        assert!((value - 3.0).abs() < 1e-5);
+
+        let multi = parse_formula_input("f(x, y) = x * scale + y").unwrap();
+        let ParsedFormula::Function(multi_compiled) = multi else {
+            panic!("expected multi-parameter function");
+        };
+        assert_eq!(multi_compiled.parameters, vec!["x", "y"]);
+        assert_eq!(multi_compiled.captured_variables, vec!["scale"]);
+
+        let multi_function = MathFunction {
+            name: multi_compiled.name,
+            parameter_count: multi_compiled.parameters.len(),
+            operations: multi_compiled.operations,
+            captured_values: vec![10.0],
+        };
+        assert_eq!(multi_function.evaluate(&[2.0, 5.0]).unwrap(), 25.0);
+        assert!(multi_function.evaluate(&[2.0]).is_err());
+    }
+
+    #[test]
+    fn rejects_invalid_function_signatures() {
+        assert!(parse_formula_input("f() = 1").is_err());
+        assert!(parse_formula_input("y = sin(x)").is_err());
+        assert!(parse_formula_input("f(x, x) = x").is_err());
+        assert!(parse_formula_input("f(pi) = pi").is_err());
+        assert!(parse_formula_input("pi(x) = x").is_err());
+        assert!(parse_formula_input("f(x) = g(y) = x").is_err());
+        assert!(parse_formula_input("f(x,) = x").is_err());
+        assert!(parse_formula_input("f(x) extra = x").is_err());
     }
 }

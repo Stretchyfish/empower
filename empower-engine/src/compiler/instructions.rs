@@ -33,6 +33,13 @@ pub enum Instruction {
         inputs: Vec<RegisterAddress>,
         output: RegisterAddress,
     },
+    CreateMathFunction {
+        name: String,
+        parameter_count: usize,
+        operations: Vec<FormulaOperation>,
+        captured_inputs: Vec<RegisterAddress>,
+        output: RegisterAddress,
+    },
     Fork(InstructionAddress),
     Join,
 }
@@ -129,6 +136,19 @@ impl std::fmt::Display for Instruction {
                     f,
                     "EvaluateFormula( operations: {:?}, inputs: {:?}, r_addr: {})",
                     operations, inputs, output
+                )
+            }
+            Instruction::CreateMathFunction {
+                name,
+                parameter_count,
+                operations,
+                captured_inputs,
+                output,
+            } => {
+                write!(
+                    f,
+                    "CreateMathFunction( name: {}, parameter_count: {}, operations: {:?}, captured_inputs: {:?}, r_addr: {})",
+                    name, parameter_count, operations, captured_inputs, output
                 )
             }
         }

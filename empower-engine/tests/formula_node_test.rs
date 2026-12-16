@@ -1,7 +1,7 @@
 use empower_engine::{
     compiler::{CompileSettings, Program, compile},
     executor::{Executor, ExecutorSettings},
-    node_graph::node::node_kind::{FormulaNode, LoopNode, PrintNode},
+    node_graph::node::node_kind::{FormulaNode, LoopNode, MathGraphNode, PrintNode},
     project::Project,
     value::Value,
 };
@@ -266,4 +266,137 @@ fn formula_program_roundtrips_through_json() {
         outputs.extend(executor.run(None).outputs);
     }
     assert_eq!(outputs, vec!["12.0"]);
+}
+
+#[test]
+fn formula_node_switches_between_expression_and_math_function_modes() {
+    let mut project = Project::new();
+    let graph = project
+        .assets
+        .get_node_graph_mut(&project.entry_graph)
+        .unwrap();
+
+    let frequency_source = graph.add_node(FormulaNode::from_expression("2.5"), None);
+    let formula = graph.add_node(FormulaNode::from_expression("sin(x) + freq"), None);
+    let math_graph = graph.add_node(MathGraphNode, None);
+
+    let x_port = formula.input_port_keys[0];
+    let freq_port = formula.input_port_keys[1];
+    let result_port = formula.output_port_keys[0];
+
+    graph
+        .add_connection(&frequency_source.output_port_keys[0], &freq_port)
+        .unwrap();
+
+    // Switch to function mode: x becomes parameter (removed as port), freq stays connected, output becomes `f: MathFunction`.
+    {
+        let node = graph.nodes.get_mut(&formula.node_key).unwrap();
+        let formula_kind = node
+            .kind
+            .as_any_mut()
+            .downcast_mut::<FormulaNode>()
+            .unwrap();
+        formula_kind.expression = "f(x) = sin(x) + freq".to_string();
+    }
+    graph.refresh_node(&formula.node_key);
+
+    let updated_node = graph.nodes.get(&formula.node_key).unwrap();
+    assert_eq!(updated_node.input_port_keys, vec![freq_port]);
+    assert!(!graph.ports.contains_key(&x_port));
+    assert_eq!(
+        graph.connections_in.get(&freq_port),
+        Some(&frequency_source.output_port_keys[0])
+    );
+
+    let function_output_port = updated_node.output_port_keys[0];
+    assert_ne!(function_output_port, result_port);
+    assert_eq!(graph.ports.get(&function_output_port).unwrap().name, "f");
+    assert_eq!(
+        graph
+            .ports
+            .get(&function_output_port)
+            .unwrap()
+            .compatability[0]
+            .type_string(),
+        "math_function"
+    );
+
+    // Function output connects directly into MathGraphNode.
+    graph
+        .add_connection(&function_output_port, &math_graph.input_port_keys[1])
+        .unwrap();
+}
+
+#[test]
+fn math_function_compiles_with_captured_inputs_and_roundtrips_json() {
+    let mut project = Project::new();
+    {
+        let graph = project
+            .assets
+            .get_node_graph_mut(&project.entry_graph)
+            .unwrap();
+        let start = graph.get_node_handle(graph.start_node_key);
+        let freq = graph.add_node(FormulaNode::from_expression("2.0"), None);
+        let wave = graph.add_node(
+            FormulaNode::from_expression("wave(x) = sin(x * freq) * amp"),
+            None,
+        );
+        let print = graph.add_node(PrintNode, None);
+
+        graph
+            .set_port_value(wave.input_port_keys[1], Value::Float(3.0))
+            .unwrap();
+        graph
+            .add_connection(&freq.output_port_keys[0], &wave.input_port_keys[0])
+            .unwrap();
+        graph
+            .add_connection(&start.output_port_keys[0], &print.input_port_keys[0])
+            .unwrap();
+        graph
+            .add_connection(&wave.output_port_keys[0], &print.input_port_keys[1])
+            .unwrap();
+    }
+
+    let program = compile(&mut project, &CompileSettings::new())
+        .unwrap()
+        .program;
+    let restored = Program::from_json(&program.to_json()).unwrap();
+
+    let mut executor = Executor::new(restored, ExecutorSettings::new());
+    let mut outputs = Vec::new();
+    while executor.is_running() {
+        outputs.extend(executor.run(None).outputs);
+    }
+
+    assert_eq!(outputs, vec!["wave(1 parameter(s))"]);
+}
+
+#[test]
+#[should_panic(expected = "single-variable")]
+fn show_math_graph_rejects_multi_parameter_function() {
+    let mut project = Project::new();
+    {
+        let graph = project
+            .assets
+            .get_node_graph_mut(&project.entry_graph)
+            .unwrap();
+        let start = graph.get_node_handle(graph.start_node_key);
+        let surface = graph.add_node(FormulaNode::from_expression("f(x, y) = x + y"), None);
+        let math_graph = graph.add_node(MathGraphNode, None);
+
+        graph
+            .add_connection(&start.output_port_keys[0], &math_graph.input_port_keys[0])
+            .unwrap();
+        graph
+            .add_connection(&surface.output_port_keys[0], &math_graph.input_port_keys[1])
+            .unwrap();
+    }
+
+    let program = compile(&mut project, &CompileSettings::new())
+        .unwrap()
+        .program;
+    let mut executor = Executor::new(program, ExecutorSettings::new());
+    while executor.is_running() {
+        executor.run(None);
+    }
 }
