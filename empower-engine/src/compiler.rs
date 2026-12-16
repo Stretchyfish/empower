@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::assets::AssetId;
 use crate::assets::Assets;
@@ -13,6 +13,8 @@ use crate::value::Value;
 
 mod compile_meta;
 pub use compile_meta::CompileMeta;
+
+pub mod formula;
 
 mod instructions;
 pub use instructions::Instruction;
@@ -165,11 +167,26 @@ fn compile_node_chain(
     node_key: &NodeGraphKey,
     project_state: &ProjectState,
 ) -> Result<(), String> {
-    let other_node_to_compile_first =
-        check_if_node_needs_another_node_compiled_first(ctx, node_key, node_graph);
+    while let Some(other_node) =
+        check_if_node_needs_another_node_compiled_first(ctx, node_key, node_graph)
+    {
+        if !ctx.active_data_nodes.insert(*node_key) && other_node == *node_key {
+            return Err(format!(
+                "Cyclic data dependency detected involving node {}",
+                other_node
+            ));
+        }
+        if ctx.active_data_nodes.contains(&other_node) {
+            ctx.active_data_nodes.remove(node_key);
+            return Err(format!(
+                "Cyclic data dependency detected involving node {}",
+                other_node
+            ));
+        }
 
-    if let Some(other_node) = other_node_to_compile_first {
-        compile_node_chain(ctx, assets, node_graph, &other_node, project_state)?;
+        let result = compile_node_chain(ctx, assets, node_graph, &other_node, project_state);
+        ctx.active_data_nodes.remove(node_key);
+        result?;
     }
 
     let (node, inputs, outputs) = node_graph
@@ -477,6 +494,7 @@ fn allocate_output_port_registers(
 pub struct CompiledGraphContext {
     pub graph_id: AssetId,
     pub allocated_ports: HashMap<NodeGraphKey, RegisterAddress>,
+    pub active_data_nodes: HashSet<NodeGraphKey>,
 
     pub register_size: i32,
     pub instructions: Vec<Instruction>,
@@ -491,6 +509,7 @@ impl CompiledGraphContext {
         Self {
             graph_id,
             allocated_ports: HashMap::new(),
+            active_data_nodes: HashSet::new(),
 
             register_size: 0,
             instructions: Vec::new(),

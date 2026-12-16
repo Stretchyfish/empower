@@ -3,7 +3,7 @@ use std::{collections::HashMap, path::PathBuf, str::FromStr};
 
 use crate::{
     assets::AssetId,
-    compiler::{Instruction, Program},
+    compiler::{Instruction, Program, formula::evaluate_formula},
     value::Value,
 };
 
@@ -338,6 +338,33 @@ impl Executor {
                         frame
                             .value_registers
                             .insert(*output_register_address, Value::Text(text));
+                    }
+                    Instruction::EvaluateFormula {
+                        operations,
+                        inputs,
+                        output,
+                    } => {
+                        let input_values: Vec<f32> = inputs
+                            .iter()
+                            .map(|register_address| {
+                                match frame
+                                    .value_registers
+                                    .get(register_address)
+                                    .expect("missing input register when evaluating formula")
+                                {
+                                    Value::Float(value) => *value,
+                                    Value::Integer(value) => *value as f32,
+                                    other => panic!(
+                                        "unsupported value type '{}' in EvaluateFormula",
+                                        other.type_string()
+                                    ),
+                                }
+                            })
+                            .collect();
+
+                        let result = evaluate_formula(operations, &input_values)
+                            .expect("runtime error while evaluating formula");
+                        frame.value_registers.insert(*output, Value::Float(result));
                     }
                 }
 

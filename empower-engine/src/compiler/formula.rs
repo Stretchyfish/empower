@@ -1,0 +1,567 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FormulaFunction {
+    Sin,
+    Cos,
+    Tan,
+    Abs,
+    Sqrt,
+    Floor,
+    Ceil,
+    Round,
+    Min,
+    Max,
+    Clamp,
+}
+
+impl FormulaFunction {
+    fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "sin" => Some(Self::Sin),
+            "cos" => Some(Self::Cos),
+            "tan" => Some(Self::Tan),
+            "abs" => Some(Self::Abs),
+            "sqrt" => Some(Self::Sqrt),
+            "floor" => Some(Self::Floor),
+            "ceil" => Some(Self::Ceil),
+            "round" => Some(Self::Round),
+            "min" => Some(Self::Min),
+            "max" => Some(Self::Max),
+            "clamp" => Some(Self::Clamp),
+            _ => None,
+        }
+    }
+
+    fn arity(self) -> usize {
+        match self {
+            Self::Sin
+            | Self::Cos
+            | Self::Tan
+            | Self::Abs
+            | Self::Sqrt
+            | Self::Floor
+            | Self::Ceil
+            | Self::Round => 1,
+            Self::Min | Self::Max => 2,
+            Self::Clamp => 3,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum FormulaOperation {
+    PushConstant(f32),
+    PushVariable(usize),
+    Negate,
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    Modulo,
+    Power,
+    Call(FormulaFunction),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CompiledFormula {
+    pub variables: Vec<String>,
+    pub operations: Vec<FormulaOperation>,
+}
+
+pub fn parse_formula(input: &str) -> Result<CompiledFormula, String> {
+    let tokens = tokenize(input)?;
+    if tokens.is_empty() {
+        return Err("Formula cannot be empty".to_string());
+    }
+
+    let mut parser = Parser {
+        tokens,
+        position: 0,
+        variables: Vec::new(),
+        operations: Vec::new(),
+    };
+
+    parser.parse_expression()?;
+
+    if let Some(token) = parser.peek() {
+        return Err(format!("Unexpected token '{:?}' in formula", token));
+    }
+
+    Ok(CompiledFormula {
+        variables: parser.variables,
+        operations: parser.operations,
+    })
+}
+
+pub fn evaluate_formula(operations: &[FormulaOperation], inputs: &[f32]) -> Result<f32, String> {
+    let mut stack: Vec<f32> = Vec::with_capacity(8);
+
+    for operation in operations {
+        match *operation {
+            FormulaOperation::PushConstant(value) => stack.push(value),
+            FormulaOperation::PushVariable(index) => {
+                let value = *inputs
+                    .get(index)
+                    .ok_or_else(|| format!("Formula input index {} is out of bounds", index))?;
+                stack.push(value);
+            }
+            FormulaOperation::Negate => {
+                let value = pop_one(&mut stack)?;
+                stack.push(-value);
+            }
+            FormulaOperation::Add => {
+                let (left, right) = pop_two(&mut stack)?;
+                stack.push(left + right);
+            }
+            FormulaOperation::Subtract => {
+                let (left, right) = pop_two(&mut stack)?;
+                stack.push(left - right);
+            }
+            FormulaOperation::Multiply => {
+                let (left, right) = pop_two(&mut stack)?;
+                stack.push(left * right);
+            }
+            FormulaOperation::Divide => {
+                let (left, right) = pop_two(&mut stack)?;
+                if right == 0.0 {
+                    return Err("Division by zero in formula".to_string());
+                }
+                stack.push(left / right);
+            }
+            FormulaOperation::Modulo => {
+                let (left, right) = pop_two(&mut stack)?;
+                if right == 0.0 {
+                    return Err("Modulo by zero in formula".to_string());
+                }
+                stack.push(left % right);
+            }
+            FormulaOperation::Power => {
+                let (left, right) = pop_two(&mut stack)?;
+                stack.push(left.powf(right));
+            }
+            FormulaOperation::Call(function) => {
+                let result = evaluate_function(function, &mut stack)?;
+                stack.push(result);
+            }
+        }
+    }
+
+    if stack.len() != 1 {
+        return Err(format!(
+            "Invalid formula evaluation state: expected 1 value on stack, found {}",
+            stack.len()
+        ));
+    }
+
+    let result = stack[0];
+    if !result.is_finite() {
+        return Err("Formula evaluation produced a non-finite result".to_string());
+    }
+
+    Ok(result)
+}
+
+fn evaluate_function(function: FormulaFunction, stack: &mut Vec<f32>) -> Result<f32, String> {
+    match function {
+        FormulaFunction::Sin => Ok(pop_one(stack)?.sin()),
+        FormulaFunction::Cos => Ok(pop_one(stack)?.cos()),
+        FormulaFunction::Tan => Ok(pop_one(stack)?.tan()),
+        FormulaFunction::Abs => Ok(pop_one(stack)?.abs()),
+        FormulaFunction::Sqrt => {
+            let value = pop_one(stack)?;
+            if value < 0.0 {
+                return Err("Square root of negative number in formula".to_string());
+            }
+            Ok(value.sqrt())
+        }
+        FormulaFunction::Floor => Ok(pop_one(stack)?.floor()),
+        FormulaFunction::Ceil => Ok(pop_one(stack)?.ceil()),
+        FormulaFunction::Round => Ok(pop_one(stack)?.round()),
+        FormulaFunction::Min => {
+            let (first, second) = pop_two(stack)?;
+            Ok(first.min(second))
+        }
+        FormulaFunction::Max => {
+            let (first, second) = pop_two(stack)?;
+            Ok(first.max(second))
+        }
+        FormulaFunction::Clamp => {
+            let maximum = pop_one(stack)?;
+            let minimum = pop_one(stack)?;
+            let value = pop_one(stack)?;
+            if minimum > maximum {
+                return Err(
+                    "Invalid clamp bounds in formula: minimum is greater than maximum".to_string(),
+                );
+            }
+            Ok(value.clamp(minimum, maximum))
+        }
+    }
+}
+
+fn pop_one(stack: &mut Vec<f32>) -> Result<f32, String> {
+    stack
+        .pop()
+        .ok_or_else(|| "Formula stack underflow".to_string())
+}
+
+fn pop_two(stack: &mut Vec<f32>) -> Result<(f32, f32), String> {
+    let right = pop_one(stack)?;
+    let left = pop_one(stack)?;
+    Ok((left, right))
+}
+
+#[derive(Debug, PartialEq)]
+enum Token {
+    Number(f32),
+    Identifier(String),
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Percent,
+    Caret,
+    LeftParenthesis,
+    RightParenthesis,
+    Comma,
+}
+
+fn tokenize(input: &str) -> Result<Vec<Token>, String> {
+    let mut tokens = Vec::new();
+    let mut characters = input.chars().peekable();
+
+    while let Some(&character) = characters.peek() {
+        if character.is_whitespace() {
+            characters.next();
+            continue;
+        }
+
+        match character {
+            '+' => {
+                characters.next();
+                tokens.push(Token::Plus);
+            }
+            '-' => {
+                characters.next();
+                tokens.push(Token::Minus);
+            }
+            '*' => {
+                characters.next();
+                tokens.push(Token::Star);
+            }
+            '/' => {
+                characters.next();
+                tokens.push(Token::Slash);
+            }
+            '%' => {
+                characters.next();
+                tokens.push(Token::Percent);
+            }
+            '^' => {
+                characters.next();
+                tokens.push(Token::Caret);
+            }
+            '(' => {
+                characters.next();
+                tokens.push(Token::LeftParenthesis);
+            }
+            ')' => {
+                characters.next();
+                tokens.push(Token::RightParenthesis);
+            }
+            ',' => {
+                characters.next();
+                tokens.push(Token::Comma);
+            }
+            '0'..='9' | '.' => {
+                let mut number_text = String::new();
+                let mut seen_decimal_point = false;
+                while let Some(&current) = characters.peek() {
+                    if current.is_ascii_digit() {
+                        number_text.push(current);
+                        characters.next();
+                    } else if current == '.' && !seen_decimal_point {
+                        seen_decimal_point = true;
+                        number_text.push(current);
+                        characters.next();
+                    } else {
+                        break;
+                    }
+                }
+                let value = number_text
+                    .parse::<f32>()
+                    .map_err(|_| format!("Invalid number '{}' in formula", number_text))?;
+                tokens.push(Token::Number(value));
+            }
+            current if current.is_ascii_alphabetic() || current == '_' => {
+                let mut identifier = String::new();
+                while let Some(&next_character) = characters.peek() {
+                    if next_character.is_ascii_alphanumeric() || next_character == '_' {
+                        identifier.push(next_character);
+                        characters.next();
+                    } else {
+                        break;
+                    }
+                }
+                tokens.push(Token::Identifier(identifier));
+            }
+            other => {
+                return Err(format!("Unexpected character '{}' in formula", other));
+            }
+        }
+    }
+
+    Ok(tokens)
+}
+
+struct Parser {
+    tokens: Vec<Token>,
+    position: usize,
+    variables: Vec<String>,
+    operations: Vec<FormulaOperation>,
+}
+
+impl Parser {
+    fn peek(&self) -> Option<&Token> {
+        self.tokens.get(self.position)
+    }
+
+    fn next(&mut self) -> Option<&Token> {
+        let token = self.tokens.get(self.position);
+        if token.is_some() {
+            self.position += 1;
+        }
+        token
+    }
+
+    fn variable_index(&mut self, name: &str) -> usize {
+        if let Some(index) = self.variables.iter().position(|existing| existing == name) {
+            return index;
+        }
+        let index = self.variables.len();
+        self.variables.push(name.to_string());
+        index
+    }
+
+    fn parse_expression(&mut self) -> Result<(), String> {
+        self.parse_term()?;
+        while let Some(token) = self.peek() {
+            let operation = match token {
+                Token::Plus => FormulaOperation::Add,
+                Token::Minus => FormulaOperation::Subtract,
+                _ => break,
+            };
+            self.next();
+            self.parse_term()?;
+            self.operations.push(operation);
+        }
+        Ok(())
+    }
+
+    fn parse_term(&mut self) -> Result<(), String> {
+        self.parse_unary()?;
+        while let Some(token) = self.peek() {
+            let operation = match token {
+                Token::Star => FormulaOperation::Multiply,
+                Token::Slash => FormulaOperation::Divide,
+                Token::Percent => FormulaOperation::Modulo,
+                _ => break,
+            };
+            self.next();
+            self.parse_unary()?;
+            self.operations.push(operation);
+        }
+        Ok(())
+    }
+
+    // Unary binds looser than power so `-x^2` parses as `-(x^2)` while `2^-3` parses as `2^(-3)`.
+    fn parse_unary(&mut self) -> Result<(), String> {
+        match self.peek() {
+            Some(Token::Minus) => {
+                self.next();
+                self.parse_unary()?;
+                self.operations.push(FormulaOperation::Negate);
+                Ok(())
+            }
+            Some(Token::Plus) => {
+                self.next();
+                self.parse_unary()
+            }
+            _ => self.parse_power(),
+        }
+    }
+
+    fn parse_power(&mut self) -> Result<(), String> {
+        self.parse_primary()?;
+        if matches!(self.peek(), Some(Token::Caret)) {
+            self.next();
+            self.parse_unary()?;
+            self.operations.push(FormulaOperation::Power);
+        }
+        Ok(())
+    }
+
+    fn parse_primary(&mut self) -> Result<(), String> {
+        match self.peek() {
+            Some(Token::Number(value)) => {
+                let value = *value;
+                self.next();
+                self.operations.push(FormulaOperation::PushConstant(value));
+                Ok(())
+            }
+            Some(Token::LeftParenthesis) => {
+                self.next();
+                self.parse_expression()?;
+                if !matches!(self.next(), Some(Token::RightParenthesis)) {
+                    return Err("Expected closing ')' in formula".to_string());
+                }
+                Ok(())
+            }
+            Some(Token::Identifier(_)) => {
+                let name = match self.next() {
+                    Some(Token::Identifier(name)) => name.clone(),
+                    _ => unreachable!(),
+                };
+
+                if matches!(self.peek(), Some(Token::LeftParenthesis)) {
+                    self.parse_function_call(&name)
+                } else {
+                    match name.as_str() {
+                        "pi" => self
+                            .operations
+                            .push(FormulaOperation::PushConstant(std::f32::consts::PI)),
+                        "e" => self
+                            .operations
+                            .push(FormulaOperation::PushConstant(std::f32::consts::E)),
+                        _ => {
+                            let index = self.variable_index(&name);
+                            self.operations.push(FormulaOperation::PushVariable(index));
+                        }
+                    }
+                    Ok(())
+                }
+            }
+            Some(token) => Err(format!("Unexpected token '{:?}' in formula", token)),
+            None => Err("Unexpected end of formula".to_string()),
+        }
+    }
+
+    fn parse_function_call(&mut self, name: &str) -> Result<(), String> {
+        let function = FormulaFunction::from_name(name)
+            .ok_or_else(|| format!("Unknown function '{}' in formula", name))?;
+
+        self.next(); // consume '('
+
+        let mut argument_count = 0;
+        if !matches!(self.peek(), Some(Token::RightParenthesis)) {
+            loop {
+                self.parse_expression()?;
+                argument_count += 1;
+                if matches!(self.peek(), Some(Token::Comma)) {
+                    self.next();
+                } else {
+                    break;
+                }
+            }
+        }
+
+        if !matches!(self.next(), Some(Token::RightParenthesis)) {
+            return Err(format!(
+                "Expected closing ')' after arguments to '{}'",
+                name
+            ));
+        }
+
+        let expected = function.arity();
+        if argument_count != expected {
+            return Err(format!(
+                "Function '{}' expects {} argument(s), got {}",
+                name, expected, argument_count
+            ));
+        }
+
+        self.operations.push(FormulaOperation::Call(function));
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn evaluate(expression: &str, inputs: &[f32]) -> Result<f32, String> {
+        let compiled = parse_formula(expression)?;
+        evaluate_formula(&compiled.operations, inputs)
+    }
+
+    #[test]
+    fn precedence_and_parentheses() {
+        assert_eq!(evaluate("2 + 3 * 4", &[]).unwrap(), 14.0);
+        assert_eq!(evaluate("(2 + 3) * 4", &[]).unwrap(), 20.0);
+        assert_eq!(evaluate("10 - 3 - 2", &[]).unwrap(), 5.0);
+        assert_eq!(evaluate("20 / 4 / 2", &[]).unwrap(), 2.5);
+        assert_eq!(evaluate("10 % 3", &[]).unwrap(), 1.0);
+    }
+
+    #[test]
+    fn power_associativity_and_unary_minus() {
+        assert_eq!(evaluate("2 ^ 3 ^ 2", &[]).unwrap(), 512.0);
+        assert_eq!(evaluate("-2 ^ 2", &[]).unwrap(), -4.0);
+        assert_eq!(evaluate("(-2) ^ 2", &[]).unwrap(), 4.0);
+        assert_eq!(evaluate("2 ^ -2", &[]).unwrap(), 0.25);
+        assert_eq!(evaluate("--5", &[]).unwrap(), 5.0);
+    }
+
+    #[test]
+    fn variables_deduplicated_in_order_of_appearance() {
+        let compiled = parse_formula("a * x^2 + b * x + c").unwrap();
+        assert_eq!(compiled.variables, vec!["a", "x", "b", "c"]);
+        let result = evaluate_formula(&compiled.operations, &[2.0, 3.0, 4.0, 1.0]).unwrap();
+        assert_eq!(result, 31.0);
+    }
+
+    #[test]
+    fn constants_do_not_spawn_variables() {
+        let compiled = parse_formula("sin(pi / 2) + e").unwrap();
+        assert!(compiled.variables.is_empty());
+        let result = evaluate_formula(&compiled.operations, &[]).unwrap();
+        assert!((result - (1.0 + std::f32::consts::E)).abs() < 1e-5);
+    }
+
+    #[test]
+    fn builtin_functions() {
+        assert!((evaluate("cos(0)", &[]).unwrap() - 1.0).abs() < 1e-6);
+        assert!((evaluate("tan(0)", &[]).unwrap()).abs() < 1e-6);
+        assert_eq!(evaluate("abs(-7.5)", &[]).unwrap(), 7.5);
+        assert_eq!(evaluate("sqrt(9)", &[]).unwrap(), 3.0);
+        assert_eq!(evaluate("floor(2.9)", &[]).unwrap(), 2.0);
+        assert_eq!(evaluate("ceil(2.1)", &[]).unwrap(), 3.0);
+        assert_eq!(evaluate("round(2.6)", &[]).unwrap(), 3.0);
+        assert_eq!(evaluate("min(4, 2)", &[]).unwrap(), 2.0);
+        assert_eq!(evaluate("max(4, 2)", &[]).unwrap(), 4.0);
+        assert_eq!(evaluate("clamp(15, 0, 10)", &[]).unwrap(), 10.0);
+    }
+
+    #[test]
+    fn syntax_and_arity_errors() {
+        assert!(parse_formula("").is_err());
+        assert!(parse_formula("   ").is_err());
+        assert!(parse_formula("1 +").is_err());
+        assert!(parse_formula("(1 + 2").is_err());
+        assert!(parse_formula("1 + 2)").is_err());
+        assert!(parse_formula("foo(1)").is_err());
+        assert!(parse_formula("sin(1, 2)").is_err());
+        assert!(parse_formula("clamp(1, 2)").is_err());
+        assert!(parse_formula("1 @ 2").is_err());
+    }
+
+    #[test]
+    fn runtime_math_errors() {
+        assert!(evaluate("1 / 0", &[]).is_err());
+        assert!(evaluate("5 % 0", &[]).is_err());
+        assert!(evaluate("sqrt(-1)", &[]).is_err());
+        assert!(evaluate("clamp(5, 10, 0)", &[]).is_err());
+        assert!(evaluate("(-2) ^ 0.5", &[]).is_err());
+    }
+}

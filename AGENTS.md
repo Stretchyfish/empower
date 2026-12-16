@@ -31,6 +31,8 @@ Empower is organized into three primary crates:
 - Maintain a single source of truth for shared functionality.
 - Reuse existing systems rather than introducing competing implementations.
 - Do not introduce circular dependencies.
+- Reserve crate root modules (`src/lib.rs`) for primary core subsystems; place sub-features and supporting modules inside their owning subsystem (or `utility` for general-purpose helpers).
+- Obtain explicit approval before adding a new top-level module to a crate root.
 - Obtain explicit approval before making fundamental architectural changes.
 
 ## 3. Development principles
@@ -51,6 +53,7 @@ If existing architectural problems are discovered outside the assigned scope, re
 
 - Code should, wherever reasonably possible, be self-explanatory and understandable without requiring comments.
 - Use meaningful and descriptive names for variables, functions, types and modules.
+- Avoid abbreviations in names; use full, explicit words unless an abbreviation is strictly necessary.
 - Prefer clear control flow and explicit intent over clever or overly compact implementations.
 - Prefer small, focused functions with clearly defined responsibilities.
 - If code requires extensive comments to explain what it does, consider simplifying the implementation first.

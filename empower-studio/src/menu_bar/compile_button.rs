@@ -435,6 +435,45 @@ fn instruction_as_layout_job(instruction: &Instruction) -> egui::text::LayoutJob
             );
             job.append(" )", 0.0, egui::TextFormat::default());
         }
+        Instruction::EvaluateFormula {
+            operations,
+            inputs,
+            output,
+        } => {
+            job.append("EvaluateFormula( ", 0.0, egui::TextFormat::default());
+            job.append(
+                format!("{:?}", operations).as_str(),
+                0.0,
+                egui::TextFormat {
+                    color: VALUE_TEXT_COLOR,
+                    ..Default::default()
+                },
+            );
+            job.append(", [", 0.0, egui::TextFormat::default());
+            for (index, input) in inputs.iter().enumerate() {
+                if index > 0 {
+                    job.append(", ", 0.0, egui::TextFormat::default());
+                }
+                job.append(
+                    input.to_string().as_str(),
+                    0.0,
+                    egui::TextFormat {
+                        color: REGISTER_ADDRESS_TEXT_COLOR,
+                        ..Default::default()
+                    },
+                );
+            }
+            job.append("] -> ", 0.0, egui::TextFormat::default());
+            job.append(
+                output.to_string().as_str(),
+                0.0,
+                egui::TextFormat {
+                    color: REGISTER_ADDRESS_TEXT_COLOR,
+                    ..Default::default()
+                },
+            );
+            job.append(" )", 0.0, egui::TextFormat::default());
+        }
     }
 
     job

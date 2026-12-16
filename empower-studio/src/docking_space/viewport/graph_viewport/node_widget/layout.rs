@@ -75,7 +75,10 @@ impl NodeLayout {
         let settings_height = settings.len() as f32 * SETTING_ROW_HEIGHT;
         for setting in settings {
             let (label, control_width) = match setting {
-                SettingsKind::Text { label, .. } => (label, 140.0),
+                SettingsKind::Text { label, value } => {
+                    let value_width = (text_size(ui, value, 30.0).x + 24.0).clamp(140.0, 480.0);
+                    (label, value_width)
+                }
                 SettingsKind::FilePath { label, .. } => (label, 240.0),
                 SettingsKind::Integer { label, .. } => (label, 120.0),
                 SettingsKind::Slider { label, .. } => (label, ui.spacing().slider_width + 100.0),
@@ -123,7 +126,9 @@ impl NodeLayout {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use empower_engine::node_graph::node::node_kind::{BranchNode, ListNode, ReadFileNode};
+    use empower_engine::node_graph::node::node_kind::{
+        BranchNode, FormulaNode, ListNode, ReadFileNode,
+    };
 
     #[test]
     fn bounds_and_ports_stay_on_grid_for_runtime_content() {
@@ -134,6 +139,7 @@ mod tests {
                     Box::new(BranchNode),
                     Box::new(ListNode::new()),
                     Box::new(ReadFileNode::asset(None)),
+                    Box::new(FormulaNode::from_expression("sin(x * freq) * amp")),
                 ];
                 for kind in &mut kinds {
                     let title = kind.name().to_owned();
