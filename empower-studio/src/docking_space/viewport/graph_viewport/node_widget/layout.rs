@@ -79,6 +79,10 @@ impl NodeLayout {
                     let value_width = (text_size(ui, value, 30.0).x + 24.0).clamp(140.0, 480.0);
                     (label, value_width)
                 }
+                SettingsKind::RichText { value, .. } => {
+                    let value_width = (text_size(ui, value, 30.0).x + 24.0).clamp(140.0, 480.0);
+                    ("", value_width)
+                }
                 SettingsKind::FilePath { label, .. } => (label, 240.0),
                 SettingsKind::Integer { label, .. } => (label, 120.0),
                 SettingsKind::Slider { label, .. } => (label, ui.spacing().slider_width + 100.0),
@@ -92,8 +96,12 @@ impl NodeLayout {
                 SettingsKind::Asset { label, .. } => (label, ui.spacing().combo_width + 40.0),
                 SettingsKind::OpenGraph { .. } => ("", 200.0),
             };
-            width =
-                width.max(PADDING * 2.0 + text_size(ui, label, 35.0).x + EDIT_GAP + control_width);
+            let label_width = if label.is_empty() {
+                0.0
+            } else {
+                text_size(ui, label, 35.0).x + EDIT_GAP
+            };
+            width = width.max(PADDING * 2.0 + label_width + control_width);
         }
         let first_port_y = title_height + settings_height + GRID_SPACING;
         let port_count = inputs.len().max(outputs.len());

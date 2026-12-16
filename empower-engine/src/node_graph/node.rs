@@ -4,7 +4,7 @@ pub mod node_kind;
 pub use node_kind::NodeKind;
 
 mod settings_kind;
-pub use settings_kind::SettingsKind;
+pub use settings_kind::{RichTextMode, SettingsKind};
 
 use serde::{Deserialize, Serialize};
 

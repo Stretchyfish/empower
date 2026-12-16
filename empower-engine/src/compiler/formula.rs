@@ -16,6 +16,10 @@ pub enum FormulaFunction {
 }
 
 impl FormulaFunction {
+    pub fn is_builtin_name(name: &str) -> bool {
+        Self::from_name(name).is_some()
+    }
+
     fn from_name(name: &str) -> Option<Self> {
         match name {
             "sin" => Some(Self::Sin),
@@ -138,6 +142,10 @@ impl Default for MathFunction {
             captured_values: Vec::new(),
         }
     }
+}
+
+pub fn is_builtin_constant_name(name: &str) -> bool {
+    matches!(name, "pi" | "e")
 }
 
 pub fn parse_formula_input(input: &str) -> Result<ParsedFormula, String> {

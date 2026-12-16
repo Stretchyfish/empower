@@ -7,7 +7,10 @@ use crate::{
         CompilePlan, CompilePlanStep, Instruction, RegisterAddress,
         formula::{MathFunction, ParsedFormula, parse_formula_input},
     },
-    node_graph::{node::SettingsKind, port::PortDefinition},
+    node_graph::{
+        node::{RichTextMode, SettingsKind},
+        port::PortDefinition,
+    },
     project::ProjectState,
     value::Value,
 };
@@ -70,9 +73,9 @@ impl NodeKind for FormulaNode {
             Err(_) => {}
         }
 
-        vec![SettingsKind::Text {
-            label: "formula",
+        vec![SettingsKind::RichText {
             value: &mut self.expression,
+            mode: RichTextMode::Math,
         }]
     }
 
