@@ -2,10 +2,10 @@ use empower_engine::{
     self,
     assets::AssetKind,
     node_graph::node::node_kind::{
-        BranchNode, ImageNode, ListNode, LoopNode, MathGraphNode, PrintNode, ReadFileNode,
-        ShowImageNode, SubGraphNode, WaitNode,
+        BranchNode, ImageNode, ListNode, LoopNode, PrintNode, ReadFileNode, SubGraphNode,
+        VisualizeNode, WaitNode,
     },
-    value::Value,
+    value::{BaseType, Value, ValueType},
 };
 
 #[test]
@@ -48,7 +48,7 @@ fn refreshing_image_node_updates_its_output_port() {
         .get_node_graph_mut(&project.entry_graph)
         .unwrap();
     let image = graph.add_node(ImageNode::new(), None);
-    let show_image = graph.add_node(ShowImageNode, None);
+    let visualize = graph.add_node(VisualizeNode, None);
 
     graph.nodes.get_mut(&image.node_key).unwrap().kind = Box::new(ImageNode::from(0));
     graph.refresh_node(&image.node_key);
@@ -59,7 +59,7 @@ fn refreshing_image_node_updates_its_output_port() {
         Some(Value::Image(Some(0)))
     );
     graph
-        .add_connection(&output_key, &show_image.input_port_keys[1])
+        .add_connection(&output_key, &visualize.input_port_keys[1])
         .unwrap();
 
     graph.nodes.get_mut(&image.node_key).unwrap().kind = Box::new(ImageNode::from(1));
@@ -74,7 +74,7 @@ fn refreshing_image_node_updates_its_output_port() {
         Some(Value::Image(Some(1)))
     );
     assert_eq!(
-        graph.connections_in.get(&show_image.input_port_keys[1]),
+        graph.connections_in.get(&visualize.input_port_keys[1]),
         Some(&output_key)
     );
 
@@ -93,7 +93,7 @@ fn refreshing_image_node_updates_its_output_port() {
     assert!(
         !graph
             .connections_in
-            .contains_key(&show_image.input_port_keys[1])
+            .contains_key(&visualize.input_port_keys[1])
     );
     assert!(!graph.connections_out.contains_key(&output_key));
 }
@@ -139,10 +139,157 @@ fn refreshing_list_node_updates_its_input_ports() {
 
     for port_key in &graph.nodes.get(&list.node_key).unwrap().input_port_keys {
         assert_eq!(
-            graph.ports.get(port_key).unwrap().compatability,
-            vec![Value::Float(0.0)]
+            graph.ports.get(port_key).unwrap().compatible_types,
+            vec![ValueType::single(BaseType::Float)]
         );
     }
+    let output_port_key = graph.nodes.get(&list.node_key).unwrap().output_port_keys[0];
+    assert_eq!(
+        graph.ports.get(&output_port_key).unwrap().compatible_types,
+        vec![ValueType::list(BaseType::Float)]
+    );
+}
+
+#[test]
+fn typed_list_ports_enforce_element_type_compatibility() {
+    let mut project = empower_engine::project::Project::new();
+    let graph = project
+        .assets
+        .get_node_graph_mut(&project.entry_graph)
+        .unwrap();
+
+    let list = graph.add_node(ListNode::new(), None);
+    let visualize = graph.add_node(VisualizeNode, None);
+
+    // Default ListNode produces list<integer>, which is incompatible with VisualizeNode (list<point2d>).
+    assert!(
+        graph
+            .add_connection(&list.output_port_keys[0], &visualize.input_port_keys[1])
+            .is_err()
+    );
+
+    // Switching ListNode to point2d produces list<point2d>, which connects cleanly.
+    let mut point_list = ListNode::new();
+    point_list.value_type = "point2d".to_string();
+    graph.nodes.get_mut(&list.node_key).unwrap().kind = Box::new(point_list);
+    graph.refresh_node(&list.node_key);
+
+    let list_output = graph.nodes.get(&list.node_key).unwrap().output_port_keys[0];
+    graph
+        .add_connection(&list_output, &visualize.input_port_keys[1])
+        .unwrap();
+
+    // Switching ListNode to float automatically disconnects the now-incompatible wire.
+    let mut float_list = ListNode::new();
+    float_list.value_type = "float".to_string();
+    graph.nodes.get_mut(&list.node_key).unwrap().kind = Box::new(float_list);
+    graph.refresh_node(&list.node_key);
+
+    assert!(
+        !graph
+            .connections_in
+            .contains_key(&visualize.input_port_keys[1])
+    );
+}
+
+#[test]
+fn custom_port_default_values_are_preserved() {
+    let mut graph = empower_engine::node_graph::NodeGraph::new("defaults");
+    let wait = graph.add_node(WaitNode, None);
+    let ranged_loop = graph.add_node(LoopNode::ranged(), None);
+
+    assert_eq!(
+        graph.ports[&wait.input_port_keys[1]].value,
+        Some(Value::Float(1.0))
+    );
+    assert_eq!(
+        graph.ports[&ranged_loop.input_port_keys[1]].value,
+        Some(Value::Integer(0))
+    );
+    assert_eq!(
+        graph.ports[&ranged_loop.input_port_keys[2]].value,
+        Some(Value::Integer(1))
+    );
+    assert_eq!(
+        graph.ports[&ranged_loop.input_port_keys[3]].value,
+        Some(Value::Integer(10))
+    );
+
+    // Editing an input port's value still matches the port's type definition.
+    graph
+        .set_port_value(ranged_loop.input_port_keys[3], Value::Integer(25))
+        .unwrap();
+    let expected_inputs = graph.nodes[&ranged_loop.node_key]
+        .kind
+        .input_port_definitions();
+    assert!(graph.ports[&ranged_loop.input_port_keys[3]].matches_definition(&expected_inputs[3]));
+}
+
+#[test]
+fn port_type_resolution_handles_duplicates_and_ambiguity() {
+    use empower_engine::node_graph::Port;
+    use empower_engine::node_graph::port::PortDefinition;
+
+    let duplicated_image_output = Port::new(
+        1,
+        1,
+        PortDefinition::new_output_data_port(
+            "image".to_string(),
+            vec![
+                ValueType::single(BaseType::Image),
+                ValueType::single(BaseType::Image),
+            ],
+        ),
+    );
+    let ambiguous_output = Port::new(
+        2,
+        1,
+        PortDefinition::new_output_data_port(
+            "ambiguous".to_string(),
+            vec![
+                ValueType::single(BaseType::Image),
+                ValueType::single(BaseType::MathFunction),
+            ],
+        ),
+    );
+    let visualize_input = Port::new(
+        3,
+        2,
+        PortDefinition::new_input_data_port(
+            "value".to_string(),
+            vec![
+                ValueType::single(BaseType::Image),
+                ValueType::single(BaseType::MathFunction),
+                ValueType::list(BaseType::Point2d),
+            ],
+        ),
+    );
+    let image_only_input = Port::new(
+        4,
+        3,
+        PortDefinition::new_input_data_port(
+            "image".to_string(),
+            vec![ValueType::single(BaseType::Image)],
+        ),
+    );
+
+    assert_eq!(
+        duplicated_image_output.single_compatible_type(),
+        Some(ValueType::single(BaseType::Image))
+    );
+    assert_eq!(ambiguous_output.single_compatible_type(), None);
+    assert_eq!(
+        duplicated_image_output.resolved_connection_type(&visualize_input),
+        Some(ValueType::single(BaseType::Image))
+    );
+    assert_eq!(
+        ambiguous_output.resolved_connection_type(&visualize_input),
+        None
+    );
+    assert_eq!(
+        ambiguous_output.resolved_connection_type(&image_only_input),
+        Some(ValueType::single(BaseType::Image))
+    );
 }
 
 #[test]
@@ -218,8 +365,7 @@ fn node_kinds_can_be_saved_and_copied() {
     graph.add_node(WaitNode, None);
     let list = graph.add_node(ListNode::new(), None);
     graph.add_node(ImageNode::new(), None);
-    graph.add_node(ShowImageNode, None);
-    graph.add_node(MathGraphNode, None);
+    graph.add_node(VisualizeNode, None);
     graph.add_node(SubGraphNode::new(), None);
     graph.add_node(ReadFileNode::asset(None), None);
 

@@ -1,10 +1,10 @@
 use super::NodeKind;
 use crate::{
     assets::Assets,
-    compiler::{CompilePlan, CompilePlanStep, RegisterAddress},
+    compiler::{CompilePlan, CompilePlanStep, CompiledInput, RegisterAddress},
     node_graph::port::PortDefinition,
     project::ProjectState,
-    value::Value,
+    value::{BaseType, ValueType},
 };
 use serde::{Deserialize, Serialize};
 
@@ -19,7 +19,10 @@ impl NodeKind for BranchNode {
     fn input_port_definitions(&self) -> Vec<PortDefinition> {
         vec![
             PortDefinition::new_input_execution_port(""),
-            PortDefinition::new_input_data_port("condition".to_string(), vec![Value::Bool(false)]),
+            PortDefinition::new_input_data_port(
+                "condition".to_string(),
+                vec![ValueType::single(BaseType::Bool)],
+            ),
         ]
     }
     fn output_port_definitions(&self) -> Vec<PortDefinition> {
@@ -30,14 +33,14 @@ impl NodeKind for BranchNode {
     }
     fn compile(
         &self,
-        input: &[RegisterAddress],
+        inputs: &[CompiledInput],
         _: &[RegisterAddress],
         _: &Assets,
         _: &ProjectState,
     ) -> Result<CompilePlan, String> {
         Ok(CompilePlan {
             steps: vec![
-                CompilePlanStep::JumpIfFalse(input[0], "else"),
+                CompilePlanStep::JumpIfFalse(inputs[0].register, "else"),
                 CompilePlanStep::CompileFromOutput(0),
                 CompilePlanStep::Jump("end"),
                 CompilePlanStep::Mark("else"),

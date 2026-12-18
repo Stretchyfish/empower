@@ -3,8 +3,8 @@ use empower_engine::{
     compiler::{CompileSettings, CompiledGraph, Instruction, Program, compile},
     executor::{Executor, ExecutorSettings, RuntimeError, RuntimeErrorKind},
     node_graph::node::node_kind::{
-        FormulaNode, ListNode, LoopNode, MathGraphNode, PrintNode, ReadFileNode, ShowImageNode,
-        SubGraphNode, WaitNode,
+        FormulaNode, ImageNode, LoopNode, PrintNode, ReadFileNode, SubGraphNode, VisualizeNode,
+        WaitNode,
     },
     project::Project,
     value::Value,
@@ -340,27 +340,24 @@ fn wait_rejects_nan_infinity_and_overflowing_durations() {
 
 #[test]
 fn show_math_graph_rejects_non_point2d_list_elements() {
-    let mut project = Project::new();
-    {
-        let graph = project
-            .assets
-            .get_node_graph_mut(&project.entry_graph)
-            .unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
-        let list = graph.add_node(ListNode::new(), None);
-        let math_graph = graph.add_node(MathGraphNode, None);
+    let mut compiled_graphs = std::collections::HashMap::new();
+    compiled_graphs.insert(
+        0,
+        CompiledGraph::from(
+            1,
+            vec![
+                Instruction::SetConst(0, Value::List(vec![Value::Integer(0)])),
+                Instruction::ShowMathGraph(0),
+                Instruction::Return,
+            ],
+        ),
+    );
+    let program = Program {
+        entry_graph_id: 0,
+        compiled_graphs,
+        loaded_assets: LoadedAssets::new(),
+    };
 
-        graph
-            .add_connection(&start.output_port_keys[0], &math_graph.input_port_keys[0])
-            .unwrap();
-        graph
-            .add_connection(&list.output_port_keys[0], &math_graph.input_port_keys[1])
-            .unwrap();
-    }
-
-    let program = compile(&mut project, &CompileSettings::new())
-        .unwrap()
-        .program;
     let mut executor = Executor::new(program, ExecutorSettings::new());
     let (_, error) = run_until_done(&mut executor);
     let error = error.expect("non-point2d list should fail in ShowMathGraph");
@@ -371,15 +368,24 @@ fn show_math_graph_rejects_non_point2d_list_elements() {
 #[test]
 fn show_image_without_gui_returns_internal_runtime_error() {
     let mut project = Project::new();
+    project
+        .assets
+        .loaded_assets
+        .loaded_images
+        .insert(0, egui::ColorImage::filled([1, 1], egui::Color32::WHITE));
     {
         let graph = project
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
         let start = graph.get_node_handle(graph.start_node_key);
-        let show_image = graph.add_node(ShowImageNode, None);
+        let image = graph.add_node(ImageNode::from(0), None);
+        let visualize = graph.add_node(VisualizeNode, None);
         graph
-            .add_connection(&start.output_port_keys[0], &show_image.input_port_keys[0])
+            .add_connection(&start.output_port_keys[0], &visualize.input_port_keys[0])
+            .unwrap();
+        graph
+            .add_connection(&image.output_port_keys[0], &visualize.input_port_keys[1])
             .unwrap();
     }
 

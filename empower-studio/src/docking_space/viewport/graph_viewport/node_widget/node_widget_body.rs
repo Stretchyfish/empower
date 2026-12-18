@@ -148,6 +148,7 @@ fn show_setting(
         SettingsKind::Text { label, value } => {
             let mut row_ui = setting_row(
                 ui,
+                (graph_viewport_title, "setting_row", node_key, setting_index),
                 row_position,
                 node_width - NODE_EDIT_AND_LABEL_BUFFER * 2.0,
                 row_height,
@@ -165,6 +166,7 @@ fn show_setting(
         SettingsKind::RichText { value, mode } => {
             let mut row_ui = setting_row(
                 ui,
+                (graph_viewport_title, "setting_row", node_key, setting_index),
                 row_position,
                 node_width - NODE_EDIT_AND_LABEL_BUFFER * 2.0,
                 row_height,
@@ -182,6 +184,7 @@ fn show_setting(
         SettingsKind::FilePath { label, value } => {
             let mut row_ui = setting_row(
                 ui,
+                (graph_viewport_title, "setting_row", node_key, setting_index),
                 row_position,
                 node_width - NODE_EDIT_AND_LABEL_BUFFER * 2.0,
                 row_height,
@@ -214,6 +217,7 @@ fn show_setting(
         SettingsKind::Integer { label, value } => {
             let mut row_ui = setting_row(
                 ui,
+                (graph_viewport_title, "setting_row", node_key, setting_index),
                 row_position,
                 node_width - NODE_EDIT_AND_LABEL_BUFFER * 2.0,
                 row_height,
@@ -236,6 +240,7 @@ fn show_setting(
         } => {
             let mut row_ui = setting_row(
                 ui,
+                (graph_viewport_title, "setting_row", node_key, setting_index),
                 row_position,
                 node_width - NODE_EDIT_AND_LABEL_BUFFER * 2.0,
                 row_height,
@@ -250,7 +255,14 @@ fn show_setting(
             options,
         } => {
             let row_width = node_width - NODE_EDIT_AND_LABEL_BUFFER * 2.0;
-            let mut row_ui = setting_row(ui, row_position, row_width, row_height, egui::Align::Min);
+            let mut row_ui = setting_row(
+                ui,
+                (graph_viewport_title, "setting_row", node_key, setting_index),
+                row_position,
+                row_width,
+                row_height,
+                egui::Align::Min,
+            );
             show_combo_label(&mut row_ui, label);
             let previous_value = value.clone();
             egui::ComboBox::from_id_salt((graph_viewport_title, node_key, setting_index))
@@ -266,7 +278,14 @@ fn show_setting(
         }
         SettingsKind::Asset { label, value, kind } => {
             let row_width = node_width - NODE_EDIT_AND_LABEL_BUFFER * 2.0;
-            let mut row_ui = setting_row(ui, row_position, row_width, row_height, egui::Align::Min);
+            let mut row_ui = setting_row(
+                ui,
+                (graph_viewport_title, "setting_row", node_key, setting_index),
+                row_position,
+                row_width,
+                row_height,
+                egui::Align::Min,
+            );
             show_combo_label(&mut row_ui, label);
 
             let selected_name = if let Some(asset_id) = *value {
@@ -302,6 +321,7 @@ fn show_setting(
         SettingsKind::OpenGraph { graph_id } => {
             let mut row_ui = setting_row(
                 ui,
+                (graph_viewport_title, "setting_row", node_key, setting_index),
                 row_position,
                 node_width - NODE_EDIT_AND_LABEL_BUFFER * 2.0,
                 row_height,
@@ -337,6 +357,7 @@ fn show_combo_label(row_ui: &mut egui::Ui, label: &str) {
 
 fn setting_row(
     ui: &mut egui::Ui,
+    id_salt: impl std::hash::Hash,
     position: egui::Pos2,
     width: f32,
     height: f32,
@@ -345,6 +366,7 @@ fn setting_row(
     let rect = egui::Rect::from_min_size(position, egui::vec2(width, height));
     ui.new_child(
         egui::UiBuilder::new()
+            .id_salt(id_salt)
             .max_rect(rect)
             .layout(egui::Layout::left_to_right(alignment)),
     )

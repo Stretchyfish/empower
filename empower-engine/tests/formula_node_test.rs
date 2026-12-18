@@ -1,7 +1,7 @@
 use empower_engine::{
     compiler::{CompileSettings, Program, compile},
     executor::{Executor, ExecutorSettings},
-    node_graph::node::node_kind::{FormulaNode, ListNode, LoopNode, MathGraphNode, PrintNode},
+    node_graph::node::node_kind::{FormulaNode, ListNode, LoopNode, PrintNode, VisualizeNode},
     project::Project,
     value::Value,
 };
@@ -278,7 +278,7 @@ fn formula_node_switches_between_expression_and_math_function_modes() {
 
     let frequency_source = graph.add_node(FormulaNode::from_expression("2.5"), None);
     let formula = graph.add_node(FormulaNode::from_expression("sin(x) + freq"), None);
-    let math_graph = graph.add_node(MathGraphNode, None);
+    let visualize = graph.add_node(VisualizeNode, None);
 
     let x_port = formula.input_port_keys[0];
     let freq_port = formula.input_port_keys[1];
@@ -316,14 +316,14 @@ fn formula_node_switches_between_expression_and_math_function_modes() {
             .ports
             .get(&function_output_port)
             .unwrap()
-            .compatability[0]
+            .compatible_types[0]
             .type_string(),
         "math_function"
     );
 
-    // Function output connects directly into MathGraphNode.
+    // Function output connects directly into VisualizeNode.
     graph
-        .add_connection(&function_output_port, &math_graph.input_port_keys[1])
+        .add_connection(&function_output_port, &visualize.input_port_keys[1])
         .unwrap();
 }
 
@@ -381,13 +381,13 @@ fn show_math_graph_rejects_multi_parameter_function() {
             .unwrap();
         let start = graph.get_node_handle(graph.start_node_key);
         let surface = graph.add_node(FormulaNode::from_expression("f(x, y) = x + y"), None);
-        let math_graph = graph.add_node(MathGraphNode, None);
+        let visualize = graph.add_node(VisualizeNode, None);
 
         graph
-            .add_connection(&start.output_port_keys[0], &math_graph.input_port_keys[0])
+            .add_connection(&start.output_port_keys[0], &visualize.input_port_keys[0])
             .unwrap();
         graph
-            .add_connection(&surface.output_port_keys[0], &math_graph.input_port_keys[1])
+            .add_connection(&surface.output_port_keys[0], &visualize.input_port_keys[1])
             .unwrap();
     }
 
@@ -419,12 +419,12 @@ fn refresh_node_disconnects_incompatible_connections_in_place() {
 
     // Same output port name "result", changing type from MathFunction -> Float.
     let formula = graph.add_node(FormulaNode::from_expression("result(x) = sin(x)"), None);
-    let math_graph = graph.add_node(MathGraphNode, None);
+    let visualize = graph.add_node(VisualizeNode, None);
     let print = graph.add_node(PrintNode, None);
 
     let output_port = formula.output_port_keys[0];
     graph
-        .add_connection(&output_port, &math_graph.input_port_keys[1])
+        .add_connection(&output_port, &visualize.input_port_keys[1])
         .unwrap();
     graph
         .add_connection(&output_port, &print.input_port_keys[1])
@@ -440,11 +440,11 @@ fn refresh_node_disconnects_incompatible_connections_in_place() {
     }
     graph.refresh_node(&formula.node_key);
 
-    // MathGraphNode does not accept Float so its connection is removed; PrintNode still accepts Float.
+    // VisualizeNode does not accept Float so its connection is removed; PrintNode still accepts Float.
     assert!(
         !graph
             .connections_in
-            .contains_key(&math_graph.input_port_keys[1])
+            .contains_key(&visualize.input_port_keys[1])
     );
     assert_eq!(
         graph.connections_in.get(&print.input_port_keys[1]),

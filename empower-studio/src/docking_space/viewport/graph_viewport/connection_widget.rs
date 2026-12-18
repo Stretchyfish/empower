@@ -1,8 +1,18 @@
 use std::collections::HashMap;
 
-use empower_engine::node_graph::{NodeGraph, NodeGraphKey, port::PortDirection};
+use empower_engine::node_graph::{NodeGraph, NodeGraphKey, Port, port::PortDirection};
 
-use super::get_port_color;
+use super::{PortHighlight, classify_port_highlight, dim_color, get_port_color};
+
+fn should_dim_connection(
+    from_port: &Port,
+    to_port: &Port,
+    active_drag_port: Option<&Port>,
+) -> bool {
+    active_drag_port.is_some()
+        && (classify_port_highlight(from_port, active_drag_port) == PortHighlight::Incompatible
+            || classify_port_highlight(to_port, active_drag_port) == PortHighlight::Incompatible)
+}
 
 fn connection_curve(
     from: egui::Pos2,
@@ -27,6 +37,7 @@ pub fn show(
     node_graph: &NodeGraph,
     cached_port_position: &HashMap<NodeGraphKey, egui::Pos2>,
     developer_mode: &bool,
+    active_drag_port: Option<&Port>,
 ) {
     if !cached_port_position.contains_key(port_from) || !cached_port_position.contains_key(port_to)
     // First time drawn, these values will not be there due to being drawn before node widget
@@ -37,7 +48,12 @@ pub fn show(
     let port_from_position = cached_port_position.get(port_from).unwrap();
     let port_to_position = cached_port_position.get(port_to).unwrap();
 
-    let connection_color = get_port_color(node_graph.ports.get(port_from).unwrap());
+    let from_port = node_graph.ports.get(port_from).unwrap();
+    let to_port = node_graph.ports.get(port_to).unwrap();
+    let mut connection_color = get_port_color(from_port);
+    if should_dim_connection(from_port, to_port, active_drag_port) {
+        connection_color = dim_color(connection_color);
+    }
 
     let curve = connection_curve(*port_from_position, *port_to_position, connection_color);
     let connection_curve_midpoint = curve.sample(0.5);
@@ -78,4 +94,77 @@ pub fn search_show(
     };
     ui.painter()
         .add(connection_curve(from, to, connection_color));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use empower_engine::node_graph::port::PortDefinition;
+    use empower_engine::value::{BaseType, ValueType};
+
+    #[test]
+    fn should_dim_connection_dims_wires_with_inactive_endpoints() {
+        let start_exec = Port::new(1, 10, PortDefinition::new_output_execution_port(""));
+        let print_exec = Port::new(2, 20, PortDefinition::new_input_execution_port(""));
+        let formula_out = Port::new(
+            3,
+            30,
+            PortDefinition::new_output_data_port(
+                "f".to_string(),
+                vec![ValueType::single(BaseType::MathFunction)],
+            ),
+        );
+        let print_value = Port::new(
+            4,
+            20,
+            PortDefinition::new_input_data_port(
+                "value".to_string(),
+                vec![
+                    ValueType::single(BaseType::Integer),
+                    ValueType::single(BaseType::MathFunction),
+                ],
+            ),
+        );
+        let image_out = Port::new(
+            5,
+            40,
+            PortDefinition::new_output_data_port(
+                "image".to_string(),
+                vec![ValueType::single(BaseType::Image)],
+            ),
+        );
+        let visualize_value = Port::new(
+            6,
+            50,
+            PortDefinition::new_input_data_port(
+                "value".to_string(),
+                vec![
+                    ValueType::single(BaseType::Image),
+                    ValueType::single(BaseType::MathFunction),
+                ],
+            ),
+        );
+
+        assert!(!should_dim_connection(&start_exec, &print_exec, None));
+        assert!(should_dim_connection(
+            &start_exec,
+            &print_exec,
+            Some(&formula_out)
+        ));
+        assert!(!should_dim_connection(
+            &formula_out,
+            &print_value,
+            Some(&formula_out)
+        ));
+        assert!(!should_dim_connection(
+            &formula_out,
+            &print_value,
+            Some(&print_value)
+        ));
+        assert!(should_dim_connection(
+            &image_out,
+            &visualize_value,
+            Some(&formula_out)
+        ));
+    }
 }

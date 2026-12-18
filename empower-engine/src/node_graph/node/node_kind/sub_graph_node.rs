@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use super::NodeKind;
 use crate::{
     assets::{AssetId, AssetKind, Assets},
-    compiler::{CompilePlan, CompilePlanStep, Instruction, RegisterAddress},
+    compiler::{CompilePlan, CompilePlanStep, CompiledInput, Instruction, RegisterAddress},
     node_graph::{
         NodeGraph,
         node::SettingsKind,
@@ -102,7 +102,7 @@ impl NodeKind for SubGraphNode {
     }
     fn compile(
         &self,
-        _: &[RegisterAddress],
+        _: &[CompiledInput],
         _: &[RegisterAddress],
         _: &Assets,
         _: &ProjectState,

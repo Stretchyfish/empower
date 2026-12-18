@@ -3,8 +3,8 @@ use empower_engine::{
     assets::{ASSET_FOLDER_ASSET_ID, AssetKind},
     compiler::{CompileSettings, Instruction, compile},
     node_graph::node::node_kind::{
-        BranchNode, ImageNode, ListNode, LoopNode, MathGraphNode, PrintNode, ReadFileNode,
-        ShowImageNode, SubGraphNode,
+        BranchNode, FormulaNode, ImageNode, ListNode, LoopNode, PrintNode, ReadFileNode,
+        SubGraphNode, VisualizeNode,
     },
     value::Value,
 };
@@ -251,7 +251,7 @@ fn test_subgraph_compile() {
 }
 
 #[test]
-fn test_show_image_compile() {
+fn test_visualize_unconnected_fails_compile() {
     let mut project = empower_engine::project::Project::new();
 
     {
@@ -261,29 +261,24 @@ fn test_show_image_compile() {
             .unwrap();
 
         let start_node_handle = entry_node_graph.get_node_handle(entry_node_graph.start_node_key);
-        let show_image_handle = entry_node_graph.add_node(ShowImageNode, None);
+        let visualize_handle = entry_node_graph.add_node(VisualizeNode, None);
 
-        let _ = entry_node_graph.add_connection(
-            &start_node_handle.output_port_keys[0],
-            &show_image_handle.input_port_keys[0],
-        );
+        entry_node_graph
+            .add_connection(
+                &start_node_handle.output_port_keys[0],
+                &visualize_handle.input_port_keys[0],
+            )
+            .unwrap();
     }
 
-    let compile_result = compile(&mut project, &CompileSettings::new()).unwrap();
-    let program = compile_result.program;
-
-    let compiled_graph = program.compiled_graphs.get(&project.entry_graph).unwrap();
-
-    assert_eq!(
-        compiled_graph.instructions[0],
-        Instruction::SetConst(0, Value::Image(None))
-    );
-    assert_eq!(compiled_graph.instructions[1], Instruction::ShowImage(0));
-    assert_eq!(compiled_graph.instructions[2], Instruction::Return);
+    let error = compile(&mut project, &CompileSettings::new())
+        .err()
+        .expect("unconnected visualize node should fail compilation");
+    assert!(error.contains("connected input"));
 }
 
 #[test]
-fn test_image_feeds_show_image_compile() {
+fn test_image_feeds_visualize_compile() {
     let mut project = empower_engine::project::Project::new();
     let image_asset_id = 42;
 
@@ -294,13 +289,13 @@ fn test_image_feeds_show_image_compile() {
             .unwrap();
         let start = graph.get_node_handle(graph.start_node_key);
         let image = graph.add_node(ImageNode::from(image_asset_id), None);
-        let show_image = graph.add_node(ShowImageNode, None);
+        let visualize = graph.add_node(VisualizeNode, None);
 
         graph
-            .add_connection(&start.output_port_keys[0], &show_image.input_port_keys[0])
+            .add_connection(&start.output_port_keys[0], &visualize.input_port_keys[0])
             .unwrap();
         graph
-            .add_connection(&image.output_port_keys[0], &show_image.input_port_keys[1])
+            .add_connection(&image.output_port_keys[0], &visualize.input_port_keys[1])
             .unwrap();
     }
 
@@ -316,42 +311,106 @@ fn test_image_feeds_show_image_compile() {
 }
 
 #[test]
-fn test_math_graph_compile() {
+fn test_math_function_feeds_visualize_compile() {
     let mut project = empower_engine::project::Project::new();
 
     {
-        let entry_node_graph = project
+        let graph = project
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
+        let start = graph.get_node_handle(graph.start_node_key);
+        let formula = graph.add_node(FormulaNode::from_expression("f(x) = sin(x)"), None);
+        let visualize = graph.add_node(VisualizeNode, None);
 
-        let start_node_handle = entry_node_graph.get_node_handle(entry_node_graph.start_node_key);
-        let math_graph_handle = entry_node_graph.add_node(MathGraphNode, None);
-
-        let _ = entry_node_graph.add_connection(
-            &start_node_handle.output_port_keys[0],
-            &math_graph_handle.input_port_keys[0],
-        );
+        graph
+            .add_connection(&start.output_port_keys[0], &visualize.input_port_keys[0])
+            .unwrap();
+        graph
+            .add_connection(&formula.output_port_keys[0], &visualize.input_port_keys[1])
+            .unwrap();
     }
 
-    let compile_result = compile(&mut project, &CompileSettings::new()).unwrap();
-    let program = compile_result.program;
+    let result = compile(&mut project, &CompileSettings::new()).unwrap();
+    let instructions = &result.program.compiled_graphs[&project.entry_graph].instructions;
 
-    let compiled_graph = program.compiled_graphs.get(&project.entry_graph).unwrap();
-
-    assert_eq!(
-        compiled_graph.instructions[0],
-        Instruction::SetConst(0, Value::List(Vec::new()))
-    );
-    assert_eq!(
-        compiled_graph.instructions[1],
-        Instruction::ShowMathGraph(0)
-    );
-    assert_eq!(compiled_graph.instructions[2], Instruction::Return);
+    assert!(matches!(
+        instructions[0],
+        Instruction::CreateMathFunction { output: 0, .. }
+    ));
+    assert_eq!(instructions[1], Instruction::ShowMathGraph(0));
+    assert_eq!(instructions[2], Instruction::Return);
 }
 
 #[test]
-fn test_list_feeds_math_graph_compile() {
+fn test_list_feeds_visualize_compile() {
+    let mut project = empower_engine::project::Project::new();
+
+    {
+        let graph = project
+            .assets
+            .get_node_graph_mut(&project.entry_graph)
+            .unwrap();
+        let start = graph.get_node_handle(graph.start_node_key);
+        let mut point_list = ListNode::new();
+        point_list.value_type = "point2d".to_string();
+        let list = graph.add_node(point_list, None);
+        let visualize = graph.add_node(VisualizeNode, None);
+
+        graph
+            .add_connection(&start.output_port_keys[0], &visualize.input_port_keys[0])
+            .unwrap();
+        graph
+            .add_connection(&list.output_port_keys[0], &visualize.input_port_keys[1])
+            .unwrap();
+    }
+
+    let result = compile(&mut project, &CompileSettings::new()).unwrap();
+    let instructions = &result.program.compiled_graphs[&project.entry_graph].instructions;
+
+    assert_eq!(
+        instructions[0],
+        Instruction::SetConst(0, Value::Point2d(0.0, 0.0))
+    );
+    assert_eq!(
+        instructions[1],
+        Instruction::SetConst(1, Value::Point2d(0.0, 0.0))
+    );
+    assert_eq!(instructions[2], Instruction::CreateList(vec![0, 1], 2));
+    assert_eq!(instructions[3], Instruction::ShowMathGraph(2));
+    assert_eq!(instructions[4], Instruction::Return);
+}
+
+#[test]
+fn test_unconnected_port_without_value_fails_compile_cleanly() {
+    let mut project = empower_engine::project::Project::new();
+
+    {
+        let graph = project
+            .assets
+            .get_node_graph_mut(&project.entry_graph)
+            .unwrap();
+        let start = graph.get_node_handle(graph.start_node_key);
+        let print = graph.add_node(PrintNode, None);
+
+        graph
+            .add_connection(&start.output_port_keys[0], &print.input_port_keys[0])
+            .unwrap();
+        graph
+            .ports
+            .get_mut(&print.input_port_keys[1])
+            .unwrap()
+            .value = None;
+    }
+
+    let error = compile(&mut project, &CompileSettings::new())
+        .err()
+        .expect("unconnected port with None value should fail compilation cleanly");
+    assert!(error.contains("no valid value"));
+}
+
+#[test]
+fn test_incompatible_forced_connection_fails_compile() {
     let mut project = empower_engine::project::Project::new();
 
     {
@@ -361,24 +420,21 @@ fn test_list_feeds_math_graph_compile() {
             .unwrap();
         let start = graph.get_node_handle(graph.start_node_key);
         let list = graph.add_node(ListNode::new(), None);
-        let math_graph = graph.add_node(MathGraphNode, None);
+        let visualize = graph.add_node(VisualizeNode, None);
 
         graph
-            .add_connection(&start.output_port_keys[0], &math_graph.input_port_keys[0])
+            .add_connection(&start.output_port_keys[0], &visualize.input_port_keys[0])
             .unwrap();
+        // Force a stale incompatible connection directly (e.g. from a hand-edited graph).
         graph
-            .add_connection(&list.output_port_keys[0], &math_graph.input_port_keys[1])
-            .unwrap();
+            .connections_in
+            .insert(visualize.input_port_keys[1], list.output_port_keys[0]);
     }
 
-    let result = compile(&mut project, &CompileSettings::new()).unwrap();
-    let instructions = &result.program.compiled_graphs[&project.entry_graph].instructions;
-
-    assert_eq!(instructions[0], Instruction::SetConst(0, Value::Integer(0)));
-    assert_eq!(instructions[1], Instruction::SetConst(1, Value::Integer(0)));
-    assert_eq!(instructions[2], Instruction::CreateList(vec![0, 1], 2));
-    assert_eq!(instructions[3], Instruction::ShowMathGraph(2));
-    assert_eq!(instructions[4], Instruction::Return);
+    let error = compile(&mut project, &CompileSettings::new())
+        .err()
+        .expect("incompatible connection should fail compilation");
+    assert!(error.contains("Incompatible connection"));
 }
 
 #[test]

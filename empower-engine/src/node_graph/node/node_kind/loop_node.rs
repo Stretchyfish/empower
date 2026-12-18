@@ -3,10 +3,10 @@ use serde::{Deserialize, Serialize};
 use super::NodeKind;
 use crate::{
     assets::Assets,
-    compiler::{CompilePlan, CompilePlanStep, Instruction, RegisterAddress},
+    compiler::{CompilePlan, CompilePlanStep, CompiledInput, Instruction, RegisterAddress},
     node_graph::{node::SettingsKind, port::PortDefinition},
     project::ProjectState,
-    value::Value,
+    value::{BaseType, Value, ValueType},
 };
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -48,16 +48,19 @@ impl NodeKind for LoopNode {
                     PortDefinition::new_input_execution_port(""),
                     PortDefinition::new_input_data_port(
                         "start".to_string(),
-                        vec![Value::Integer(0)],
-                    ),
+                        vec![ValueType::single(BaseType::Integer)],
+                    )
+                    .with_default_value(Value::Integer(0)),
                     PortDefinition::new_input_data_port(
                         "interval".to_string(),
-                        vec![Value::Integer(1)],
-                    ),
+                        vec![ValueType::single(BaseType::Integer)],
+                    )
+                    .with_default_value(Value::Integer(1)),
                     PortDefinition::new_input_data_port(
                         "stop".to_string(),
-                        vec![Value::Integer(10)],
-                    ),
+                        vec![ValueType::single(BaseType::Integer)],
+                    )
+                    .with_default_value(Value::Integer(10)),
                 ]
             }
             _ => {
@@ -73,11 +76,11 @@ impl NodeKind for LoopNode {
                     PortDefinition::new_output_execution_port(""),
                     PortDefinition::new_output_data_port(
                         "condition".to_string(),
-                        vec![Value::Bool(false)],
+                        vec![ValueType::single(BaseType::Bool)],
                     ),
                     PortDefinition::new_output_data_port(
                         "value".to_string(),
-                        vec![Value::Integer(0)],
+                        vec![ValueType::single(BaseType::Integer)],
                     ),
                 ]
             }
@@ -88,7 +91,7 @@ impl NodeKind for LoopNode {
     }
     fn compile(
         &self,
-        input: &[RegisterAddress],
+        inputs: &[CompiledInput],
         output: &[RegisterAddress],
         _: &Assets,
         _: &ProjectState,
@@ -100,12 +103,16 @@ impl NodeKind for LoopNode {
                 CompilePlanStep::Jump("entry"),
             ],
             "ranged" => vec![
-                CompilePlanStep::Emit(Instruction::Copy(input[0], output[1])),
+                CompilePlanStep::Emit(Instruction::Copy(inputs[0].register, output[1])),
                 CompilePlanStep::Mark("check"),
-                CompilePlanStep::Emit(Instruction::Compare(input[2], output[1], output[0])),
+                CompilePlanStep::Emit(Instruction::Compare(
+                    inputs[2].register,
+                    output[1],
+                    output[0],
+                )),
                 CompilePlanStep::JumpIfTrue(output[0], "end"),
                 CompilePlanStep::CompileFromOutput(0),
-                CompilePlanStep::Emit(Instruction::Add(output[1], input[1], output[1])),
+                CompilePlanStep::Emit(Instruction::Add(output[1], inputs[1].register, output[1])),
                 CompilePlanStep::Jump("check"),
                 CompilePlanStep::Mark("end"),
             ],

@@ -15,7 +15,7 @@ use empower_engine::{
         },
         port::{PortDirection, PortKind},
     },
-    value::Value,
+    value::{BaseType, ValueType},
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -272,6 +272,10 @@ impl GraphViewport {
 
                 show_scene_grid(scene_ui);
 
+                let active_drag_port = self
+                    .selected_port
+                    .and_then(|port_key| node_graph.ports.get(&port_key).cloned());
+
                 for connection in &node_graph.connections_in {
                     connection_widget::show(
                         scene_ui,
@@ -280,6 +284,7 @@ impl GraphViewport {
                         node_graph,
                         cached_port_positions,
                         developer_mode,
+                        active_drag_port.as_ref(),
                     );
                 }
 
@@ -324,7 +329,9 @@ impl GraphViewport {
                     );
                 }
 
-                let node_keys: Vec<NodeGraphKey> = node_graph.nodes.keys().cloned().collect();
+                let mut node_keys: Vec<NodeGraphKey> = node_graph.nodes.keys().copied().collect();
+                node_keys.sort_unstable();
+
                 for node_key in node_keys {
                     if self.selected_nodes.contains(&node_key) {
                         node_widget::highlight(
@@ -366,6 +373,7 @@ impl GraphViewport {
                         asset_meta,
                         developer_mode,
                         &layouts[&node_key],
+                        active_drag_port.as_ref(),
                     );
                 }
 
@@ -604,20 +612,33 @@ impl GraphViewport {
             .unwrap();
 
         let node = graph.nodes.get(&node_key).unwrap();
-        let current_inputs: Vec<_> = node
-            .input_port_keys
-            .iter()
-            .map(|port_key| graph.ports.get(port_key).unwrap().to_port_definitions())
-            .collect();
-        let current_outputs: Vec<_> = node
-            .output_port_keys
-            .iter()
-            .map(|port_key| graph.ports.get(port_key).unwrap().to_port_definitions())
-            .collect();
+        let expected_inputs = node.kind.input_port_definitions();
+        let expected_outputs = node.kind.output_port_definitions();
 
-        if current_inputs != node.kind.input_port_definitions()
-            || current_outputs != node.kind.output_port_definitions()
-        {
+        let inputs_match =
+            node.input_port_keys.len() == expected_inputs.len()
+                && node.input_port_keys.iter().zip(&expected_inputs).all(
+                    |(port_key, definition)| {
+                        graph
+                            .ports
+                            .get(port_key)
+                            .unwrap()
+                            .matches_definition(definition)
+                    },
+                );
+        let outputs_match =
+            node.output_port_keys.len() == expected_outputs.len()
+                && node.output_port_keys.iter().zip(&expected_outputs).all(
+                    |(port_key, definition)| {
+                        graph
+                            .ports
+                            .get(port_key)
+                            .unwrap()
+                            .matches_definition(definition)
+                    },
+                );
+
+        if !inputs_match || !outputs_match {
             let mut old_port_keys = node.input_port_keys.clone();
             old_port_keys.extend(node.output_port_keys.iter().copied());
             graph.refresh_node(&node_key);
@@ -774,7 +795,7 @@ impl GraphViewport {
                         .get_mut(&port_key)
                         .unwrap();
                     port.value =
-                        editable_port_value.attempt_to_convert_to_value(&port.compatability);
+                        editable_port_value.attempt_to_convert_to_value(&port.compatible_types);
 
                     // studio_context.get_project_mut().assets.get_node_graph_mut(&self.graph_asset_id).unwrap().ports.get_mut(&port_key).unwrap().check_if_parseble(); // This has got to be the most questionable line of code I have ever written...
                 }
@@ -803,14 +824,33 @@ impl GraphViewport {
                 }
 
                 GraphViewportAction::DeleteSelectedNodes => {
-                    let graph = studio_context
-                        .get_project_mut()
-                        .assets
-                        .get_node_graph_mut(&self.graph_asset_id)
-                        .unwrap();
+                    let mut removed_port_keys = Vec::new();
+                    {
+                        let graph = studio_context
+                            .get_project_mut()
+                            .assets
+                            .get_node_graph_mut(&self.graph_asset_id)
+                            .unwrap();
 
-                    for node_key in &self.selected_nodes {
-                        graph.remove_node(node_key);
+                        for node_key in &self.selected_nodes {
+                            if let Some(node) = graph.nodes.get(node_key) {
+                                removed_port_keys.extend(node.input_port_keys.iter().copied());
+                                removed_port_keys.extend(node.output_port_keys.iter().copied());
+                            }
+                            graph.remove_node(node_key);
+                        }
+                    }
+
+                    let cache = studio_context.get_cache_mut();
+                    for port_key in &removed_port_keys {
+                        cache.session.cached_port_positions.remove(port_key);
+                        cache.session.cached_editable_port_value.remove(port_key);
+                    }
+
+                    if let Some(selected_port) = self.selected_port
+                        && removed_port_keys.contains(&selected_port)
+                    {
+                        self.selected_port = None;
                     }
 
                     self.selected_nodes.clear();
@@ -924,28 +964,71 @@ fn show_graph_viewport_debug_info(graph_viewport: &mut GraphViewport, ui: &mut e
     );
 }
 
-fn get_port_color(port: &Port) -> egui::Color32 // @TODO, move this into its own file
-{
-    match port.kind {
-        PortKind::Execution => egui::Color32::WHITE,
-        PortKind::Data => {
-            let value = if let Some(value) = port.value.as_ref() {
-                value
-            } else {
-                &port.compatability[0] // This should never be false
-            };
+pub(super) const EXECUTION_PORT_COLOR: egui::Color32 = egui::Color32::from_rgb(248, 250, 252);
+pub(super) const NEUTRAL_PORT_COLOR: egui::Color32 = egui::Color32::from_rgb(148, 163, 184);
 
-            match value {
-                Value::Integer(_) => egui::Color32::YELLOW,
-                Value::Float(_) => egui::Color32::BLUE,
-                Value::Bool(_) => egui::Color32::PURPLE,
-                Value::Image(_) => egui::Color32::GREEN,
-                Value::Point2d(_, _) => egui::Color32::ORANGE,
-                Value::List(_) => egui::Color32::PURPLE,
-                Value::Text(_) => egui::Color32::YELLOW,
-                Value::MathFunction(_) => egui::Color32::CYAN,
-            }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PortHighlight {
+    Normal,
+    Source,
+    Compatible,
+    Incompatible,
+}
+
+pub(super) fn classify_port_highlight(
+    port: &Port,
+    active_drag_port: Option<&Port>,
+) -> PortHighlight {
+    match active_drag_port {
+        None => PortHighlight::Normal,
+        Some(source) if source.key == port.key => PortHighlight::Source,
+        Some(source)
+            if source.direction != port.direction
+                && source.node_key != port.node_key
+                && source.compatible_with(port) =>
+        {
+            PortHighlight::Compatible
         }
+        Some(_) => PortHighlight::Incompatible,
+    }
+}
+
+pub(super) fn dim_color(color: egui::Color32) -> egui::Color32 {
+    const DIM_TARGET: [f32; 3] = [26.0, 26.0, 26.0];
+    const KEEP_FACTOR: f32 = 0.25;
+    let blend = |channel: u8, target: f32| -> u8 {
+        (channel as f32 * KEEP_FACTOR + target * (1.0 - KEEP_FACTOR)).round() as u8
+    };
+    egui::Color32::from_rgb(
+        blend(color.r(), DIM_TARGET[0]),
+        blend(color.g(), DIM_TARGET[1]),
+        blend(color.b(), DIM_TARGET[2]),
+    )
+}
+
+fn get_base_type_color(base_type: BaseType) -> egui::Color32 {
+    match base_type {
+        BaseType::Bool => egui::Color32::from_rgb(248, 113, 113),
+        BaseType::Integer => egui::Color32::from_rgb(45, 212, 191),
+        BaseType::Float => egui::Color32::from_rgb(96, 165, 250),
+        BaseType::Text => egui::Color32::from_rgb(244, 114, 182),
+        BaseType::Image => egui::Color32::from_rgb(52, 211, 153),
+        BaseType::Point2d => egui::Color32::from_rgb(251, 146, 60),
+        BaseType::MathFunction => egui::Color32::from_rgb(167, 139, 250),
+    }
+}
+
+pub(super) fn get_value_type_color(value_type: ValueType) -> egui::Color32 {
+    get_base_type_color(value_type.base)
+}
+
+fn get_port_color(port: &Port) -> egui::Color32 {
+    match port.kind {
+        PortKind::Execution => EXECUTION_PORT_COLOR,
+        PortKind::Data => port
+            .single_compatible_type()
+            .map(get_value_type_color)
+            .unwrap_or(NEUTRAL_PORT_COLOR),
     }
 }
 
@@ -979,6 +1062,17 @@ mod tests {
         assert_eq!(
             snap_position_to_grid(egui::pos2(80.0, -120.0)),
             egui::pos2(80.0, -120.0)
+        );
+    }
+
+    #[test]
+    fn dim_color_produces_opaque_blended_color() {
+        let dimmed = dim_color(EXECUTION_PORT_COLOR);
+        assert_eq!(dimmed.a(), 255);
+        assert!(dimmed.r() < EXECUTION_PORT_COLOR.r());
+        assert_eq!(
+            dim_color(egui::Color32::from_rgb(26, 26, 26)),
+            egui::Color32::from_rgb(26, 26, 26)
         );
     }
 }

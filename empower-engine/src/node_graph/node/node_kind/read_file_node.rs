@@ -5,10 +5,10 @@ use serde::{Deserialize, Serialize};
 use super::NodeKind;
 use crate::{
     assets::{AssetId, AssetKind, Assets},
-    compiler::{CompilePlan, CompilePlanStep, Instruction, RegisterAddress},
+    compiler::{CompilePlan, CompilePlanStep, CompiledInput, Instruction, RegisterAddress},
     node_graph::{node::SettingsKind, port::PortDefinition},
     project::ProjectState,
-    value::Value,
+    value::{BaseType, Value, ValueType},
 };
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -85,13 +85,13 @@ impl NodeKind for ReadFileNode {
             PortDefinition::new_output_execution_port(""),
             PortDefinition::new_output_data_port(
                 "text".to_string(),
-                vec![Value::Text(String::new())],
+                vec![ValueType::single(BaseType::Text)],
             ),
         ]
     }
     fn compile(
         &self,
-        _: &[RegisterAddress],
+        _: &[CompiledInput],
         output: &[RegisterAddress],
         assets: &Assets,
         project_state: &ProjectState,

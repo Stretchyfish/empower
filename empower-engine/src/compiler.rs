@@ -9,7 +9,7 @@ use crate::node_graph::Port;
 use crate::node_graph::port;
 use crate::node_graph::port::PortKind;
 use crate::project::{Project, ProjectState};
-use crate::value::Value;
+use crate::value::{Value, ValueType};
 
 mod compile_meta;
 pub use compile_meta::CompileMeta;
@@ -27,6 +27,13 @@ pub use compiler_context::CompilerContext;
 use serde::{Deserialize, Serialize};
 
 pub type RegisterAddress = i32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CompiledInput {
+    pub register: RegisterAddress,
+    pub value_type: Option<ValueType>,
+    pub is_connected: bool,
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Program {
@@ -191,12 +198,11 @@ fn compile_node_chain(
         .get_node_input_output(*node_key)
         .expect("unable to compile node as something is wrong in node"); // @TODO, take a second look at this function
 
-    let input_register_addresses =
-        allocate_input_port_registers(ctx, node_key, &inputs, &node_graph.connections_in);
+    let compiled_inputs = allocate_input_port_registers(ctx, node_key, &inputs, node_graph)?;
     let output_register_addresses = allocate_output_port_registers(ctx, &outputs);
 
     let node_compile_plan = node.kind.compile(
-        &input_register_addresses,
+        &compiled_inputs,
         &output_register_addresses,
         assets,
         project_state,
@@ -301,11 +307,11 @@ fn check_node_graph_compile_integrity(node_graph: &NodeGraph) -> Result<(), Stri
             PortKind::Data => {}
         }
 
-        if port.compatability.is_empty()
+        if port.compatible_types.is_empty()
         // @TODO, this function might not even be needed anymore, due to new implementation
         {
             return Err(format!(
-                "Port ({}), does not contain value values",
+                "Port ({}), does not contain compatible types",
                 port_key
             ));
         }
@@ -423,10 +429,10 @@ fn check_if_node_needs_another_node_compiled_first(
 fn allocate_input_port_registers(
     ctx: &mut CompiledGraphContext,
     node_key: &NodeGraphKey,
-    ports: &Vec<&Port>,
-    connections_in: &HashMap<NodeGraphKey, NodeGraphKey>,
-) -> Vec<RegisterAddress> {
-    let mut input_registers = Vec::with_capacity(ports.len());
+    ports: &[&Port],
+    node_graph: &NodeGraph,
+) -> Result<Vec<CompiledInput>, String> {
+    let mut compiled_inputs = Vec::with_capacity(ports.len());
 
     for port in ports {
         match port.kind {
@@ -436,33 +442,56 @@ fn allocate_input_port_registers(
             port::PortKind::Data => {}
         }
 
-        if !connections_in.contains_key(&port.key) {
-            // @TODO, need to add a warning here to stop compilation, since it might be the case that a port has no defined value yet
+        if !node_graph.connections_in.contains_key(&port.key) {
+            let default_value = port.value.as_ref().ok_or_else(|| {
+                format!(
+                    "Unconnected input port '{}' ({}) on node {} has no valid value",
+                    port.name, port.key, node_key
+                )
+            })?;
 
+            let register = ctx.register_size;
             ctx.add_instruction(
                 node_key,
-                Instruction::SetConst(ctx.register_size, port.value.as_ref().unwrap().clone()),
+                Instruction::SetConst(register, default_value.clone()),
             );
 
-            ctx.allocated_ports.insert(port.key, ctx.register_size);
-            input_registers.push(ctx.register_size);
+            ctx.allocated_ports.insert(port.key, register);
+
+            compiled_inputs.push(CompiledInput {
+                register,
+                value_type: port.single_compatible_type(),
+                is_connected: false,
+            });
 
             ctx.register_size += 1;
 
             continue;
         }
 
-        let connected_output_port = connections_in.get(&port.key).unwrap();
+        let connected_output_port_key = node_graph.connections_in.get(&port.key).unwrap();
+        let connected_output_port = node_graph.ports.get(connected_output_port_key).unwrap();
 
-        // here should be the connection check
+        if !connected_output_port.compatible_with(port) {
+            return Err(format!(
+                "Incompatible connection into port '{}' ({}) on node {}",
+                port.name, port.key, node_key
+            ));
+        }
+
+        let value_type = connected_output_port.resolved_connection_type(port);
 
         let already_allocate_register_address =
-            ctx.allocated_ports.get(connected_output_port).unwrap();
+            ctx.allocated_ports.get(connected_output_port_key).unwrap();
 
-        input_registers.push(*already_allocate_register_address);
+        compiled_inputs.push(CompiledInput {
+            register: *already_allocate_register_address,
+            value_type,
+            is_connected: true,
+        });
     }
 
-    input_registers
+    Ok(compiled_inputs)
 }
 
 fn allocate_output_port_registers(

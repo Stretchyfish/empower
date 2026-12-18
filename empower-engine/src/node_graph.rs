@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     node_graph::{
         node::{NodeKind, node_kind::StartNode},
-        port::PortDefinition,
+        port::{PortDefinition, PortDirection},
     },
     value::Value,
 };
@@ -232,10 +232,16 @@ impl NodeGraph {
 
             if let Some(index) = matched_index {
                 let (port_key, existing_port) = unmatched.remove(index);
-                if existing_port.compatability != definition.compatability {
+                if existing_port.compatible_types != definition.compatible_types {
                     let replacement = Port::new(port_key, node_key, definition);
                     self.ports.insert(port_key, replacement);
                     self.disconnect_incompatible_connections(port_key);
+                } else if existing_port.direction == PortDirection::Output
+                    && definition.default_value.is_some()
+                    && existing_port.value != definition.default_value
+                    && let Some(port) = self.ports.get_mut(&port_key)
+                {
+                    port.value = definition.default_value;
                 }
                 final_keys.push(port_key);
             } else {

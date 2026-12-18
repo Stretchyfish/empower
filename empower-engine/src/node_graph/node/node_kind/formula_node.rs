@@ -4,15 +4,15 @@ use super::NodeKind;
 use crate::{
     assets::Assets,
     compiler::{
-        CompilePlan, CompilePlanStep, Instruction, RegisterAddress,
-        formula::{MathFunction, ParsedFormula, parse_formula_input},
+        CompilePlan, CompilePlanStep, CompiledInput, Instruction, RegisterAddress,
+        formula::{ParsedFormula, parse_formula_input},
     },
     node_graph::{
         node::{RichTextMode, SettingsKind},
         port::PortDefinition,
     },
     project::ProjectState,
-    value::Value,
+    value::{BaseType, ValueType},
 };
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -95,7 +95,10 @@ impl NodeKind for FormulaNode {
             .map(|name| {
                 PortDefinition::new_input_data_port(
                     name.clone(),
-                    vec![Value::Float(0.0), Value::Integer(0)],
+                    vec![
+                        ValueType::single(BaseType::Float),
+                        ValueType::single(BaseType::Integer),
+                    ],
                 )
             })
             .collect()
@@ -111,18 +114,18 @@ impl NodeKind for FormulaNode {
         match function_name {
             Some(name) => vec![PortDefinition::new_output_data_port(
                 name.to_string(),
-                vec![Value::MathFunction(MathFunction::default())],
+                vec![ValueType::single(BaseType::MathFunction)],
             )],
             None => vec![PortDefinition::new_output_data_port(
                 "result".to_string(),
-                vec![Value::Float(0.0)],
+                vec![ValueType::single(BaseType::Float)],
             )],
         }
     }
 
     fn compile(
         &self,
-        input: &[RegisterAddress],
+        inputs: &[CompiledInput],
         output: &[RegisterAddress],
         _: &Assets,
         _: &ProjectState,
@@ -130,33 +133,35 @@ impl NodeKind for FormulaNode {
         let output_register = *output
             .first()
             .ok_or_else(|| "Formula node is missing an output register".to_string())?;
+        let input_registers: Vec<RegisterAddress> =
+            inputs.iter().map(|input| input.register).collect();
 
         match parse_formula_input(&self.expression)? {
             ParsedFormula::Expression(compiled) => {
-                if input.len() != compiled.variables.len() {
+                if input_registers.len() != compiled.variables.len() {
                     return Err(format!(
                         "Formula '{}' expects {} input port(s), found {}",
                         self.expression,
                         compiled.variables.len(),
-                        input.len()
+                        input_registers.len()
                     ));
                 }
 
                 Ok(CompilePlan {
                     steps: vec![CompilePlanStep::Emit(Instruction::EvaluateFormula {
                         operations: compiled.operations,
-                        inputs: input.to_vec(),
+                        inputs: input_registers,
                         output: output_register,
                     })],
                 })
             }
             ParsedFormula::Function(compiled) => {
-                if input.len() != compiled.captured_variables.len() {
+                if input_registers.len() != compiled.captured_variables.len() {
                     return Err(format!(
                         "Math function '{}' expects {} captured input port(s), found {}",
                         self.expression,
                         compiled.captured_variables.len(),
-                        input.len()
+                        input_registers.len()
                     ));
                 }
 
@@ -165,7 +170,7 @@ impl NodeKind for FormulaNode {
                         name: compiled.name,
                         parameter_count: compiled.parameters.len(),
                         operations: compiled.operations,
-                        captured_inputs: input.to_vec(),
+                        captured_inputs: input_registers,
                         output: output_register,
                     })],
                 })

@@ -3,8 +3,8 @@ use std::collections::VecDeque;
 use empower_engine::node_graph::node::{
     NodeKind,
     node_kind::{
-        BranchNode, FormulaNode, ImageNode, ListNode, LoopNode, MathGraphNode, PrintNode,
-        ReadFileNode, ShowImageNode, SubGraphNode, WaitNode,
+        BranchNode, FormulaNode, ImageNode, ListNode, LoopNode, PrintNode, ReadFileNode,
+        SubGraphNode, VisualizeNode, WaitNode,
     },
 };
 
@@ -43,12 +43,8 @@ static NODE_TYPES: &[NodeType] = &[
         constructor: || Box::new(ImageNode::new()),
     },
     NodeType {
-        name: "show image",
-        constructor: || Box::new(ShowImageNode),
-    },
-    NodeType {
-        name: "math graph",
-        constructor: || Box::new(MathGraphNode),
+        name: "visualize",
+        constructor: || Box::new(VisualizeNode),
     },
     NodeType {
         name: "sub graph",

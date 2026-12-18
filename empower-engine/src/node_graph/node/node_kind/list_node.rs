@@ -3,11 +3,11 @@ use serde::{Deserialize, Serialize};
 use super::NodeKind;
 use crate::{
     assets::Assets,
-    compiler::{CompilePlan, CompilePlanStep, Instruction, RegisterAddress},
+    compiler::{CompilePlan, CompilePlanStep, CompiledInput, Instruction, RegisterAddress},
     node_graph::{node::SettingsKind, port::PortDefinition},
     project::ProjectState,
     utility::alphabet_counter::AlphabetCounter,
-    value::Value,
+    value::{BaseType, ValueType},
 };
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -54,7 +54,7 @@ impl NodeKind for ListNode {
     fn input_port_definitions(&self) -> Vec<PortDefinition> {
         let mut inputs = Vec::with_capacity(self.size);
 
-        let base_value = Value::from_type_string(&self.value_type).unwrap_or(Value::Integer(0));
+        let element_type = BaseType::from_type_name(&self.value_type).unwrap_or(BaseType::Integer);
 
         let mut alphabet_counter = AlphabetCounter::new();
 
@@ -62,7 +62,7 @@ impl NodeKind for ListNode {
             let letter = alphabet_counter.next_letter().to_string();
             inputs.push(PortDefinition::new_input_data_port(
                 letter,
-                vec![base_value.clone()],
+                vec![ValueType::single(element_type)],
             ));
         }
 
@@ -70,28 +70,30 @@ impl NodeKind for ListNode {
     }
 
     fn output_port_definitions(&self) -> Vec<PortDefinition> {
+        let element_type = BaseType::from_type_name(&self.value_type).unwrap_or(BaseType::Integer);
+
         vec![PortDefinition::new_output_data_port(
             "".to_string(),
-            vec![Value::List(Vec::new())],
+            vec![ValueType::list(element_type)],
         )]
     }
     fn compile(
         &self,
-        input: &[RegisterAddress],
+        inputs: &[CompiledInput],
         output: &[RegisterAddress],
         _: &Assets,
         _: &ProjectState,
     ) -> Result<CompilePlan, String> {
-        if Value::from_type_string(&self.value_type).is_none()
+        if BaseType::from_type_name(&self.value_type).is_none()
         // This should never happen
         {
             return Err(format!("Unknown list value type: {}", self.value_type));
         }
         Ok(CompilePlan {
             steps: vec![CompilePlanStep::Emit(Instruction::CreateList(
-                input.to_vec(),
+                inputs.iter().map(|input| input.register).collect(),
                 output[0],
-            ))], // @TODO, this clone is potentially expensive, as all ports before should remain constant, this can likely be optimized
+            ))],
         })
     }
 }
