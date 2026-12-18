@@ -8,7 +8,7 @@ use crate::{
     compiler::{CompilePlan, CompilePlanStep, Instruction, RegisterAddress},
     node_graph::{node::SettingsKind, port::PortDefinition},
     project::ProjectState,
-    value::Value,
+    value::{BaseType, Value, ValueType},
 };
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -85,7 +85,7 @@ impl NodeKind for ReadFileNode {
             PortDefinition::new_output_execution_port(""),
             PortDefinition::new_output_data_port(
                 "text".to_string(),
-                vec![Value::Text(String::new())],
+                vec![ValueType::single(BaseType::Text)],
             ),
         ]
     }

@@ -6,7 +6,7 @@ use crate::{
     compiler::{CompilePlan, CompilePlanStep, Instruction, RegisterAddress},
     node_graph::{node::SettingsKind, port::PortDefinition},
     project::ProjectState,
-    value::Value,
+    value::{BaseType, Value, ValueType},
 };
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -55,10 +55,13 @@ impl NodeKind for ImageNode {
             return Vec::new();
         }
 
-        vec![PortDefinition::new_output_data_port(
-            "image".to_string(),
-            vec![Value::Image(self.image_asset_id)],
-        )]
+        vec![
+            PortDefinition::new_output_data_port(
+                "image".to_string(),
+                vec![ValueType::single(BaseType::Image)],
+            )
+            .with_default_value(Value::Image(self.image_asset_id)),
+        ]
     }
     fn compile(
         &self,

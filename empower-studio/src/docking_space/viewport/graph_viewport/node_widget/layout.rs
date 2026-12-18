@@ -3,7 +3,7 @@ use empower_engine::{
         node::{NodeKind, SettingsKind},
         port::{PortDefinition, PortDirection},
     },
-    value::Value,
+    value::{BaseType, ContainerKind, ValueType},
 };
 
 use super::super::GRID_SPACING;
@@ -40,11 +40,15 @@ fn text_size(ui: &egui::Ui, text: &str, font_size: f32) -> egui::Vec2 {
 
 fn port_width(ui: &egui::Ui, port: &PortDefinition) -> f32 {
     let editor_width = if port.direction == PortDirection::Input {
-        match port.compatability.first() {
-            Some(Value::Bool(_)) => EDIT_GAP + checkbox_size(ui).x,
-            Some(Value::Integer(_) | Value::Float(_) | Value::Point2d(_, _)) => {
-                EDIT_GAP + EDIT_WIDTH
-            }
+        match port.compatible_types.first() {
+            Some(ValueType {
+                base: BaseType::Bool,
+                container: ContainerKind::Single,
+            }) => EDIT_GAP + checkbox_size(ui).x,
+            Some(ValueType {
+                base: BaseType::Integer | BaseType::Float | BaseType::Point2d,
+                container: ContainerKind::Single,
+            }) => EDIT_GAP + EDIT_WIDTH,
             _ => 0.0,
         }
     } else {

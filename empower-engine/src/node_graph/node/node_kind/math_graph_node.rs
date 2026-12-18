@@ -1,10 +1,10 @@
 use super::NodeKind;
 use crate::{
     assets::Assets,
-    compiler::{CompilePlan, CompilePlanStep, Instruction, RegisterAddress, formula::MathFunction},
+    compiler::{CompilePlan, CompilePlanStep, Instruction, RegisterAddress},
     node_graph::port::PortDefinition,
     project::ProjectState,
-    value::Value,
+    value::{BaseType, ValueType},
 };
 use serde::{Deserialize, Serialize};
 
@@ -22,8 +22,8 @@ impl NodeKind for MathGraphNode {
             PortDefinition::new_input_data_port(
                 "math graph".to_string(),
                 vec![
-                    Value::List(Vec::new()),
-                    Value::MathFunction(MathFunction::default()),
+                    ValueType::list(BaseType::Point2d),
+                    ValueType::single(BaseType::MathFunction),
                 ],
             ),
         ]

@@ -5,7 +5,7 @@ use empower_engine::{
         BranchNode, ImageNode, ListNode, LoopNode, MathGraphNode, PrintNode, ReadFileNode,
         ShowImageNode, SubGraphNode, WaitNode,
     },
-    value::Value,
+    value::{BaseType, Value, ValueType},
 };
 
 #[test]
@@ -139,10 +139,92 @@ fn refreshing_list_node_updates_its_input_ports() {
 
     for port_key in &graph.nodes.get(&list.node_key).unwrap().input_port_keys {
         assert_eq!(
-            graph.ports.get(port_key).unwrap().compatability,
-            vec![Value::Float(0.0)]
+            graph.ports.get(port_key).unwrap().compatible_types,
+            vec![ValueType::single(BaseType::Float)]
         );
     }
+    let output_port_key = graph.nodes.get(&list.node_key).unwrap().output_port_keys[0];
+    assert_eq!(
+        graph.ports.get(&output_port_key).unwrap().compatible_types,
+        vec![ValueType::list(BaseType::Float)]
+    );
+}
+
+#[test]
+fn typed_list_ports_enforce_element_type_compatibility() {
+    let mut project = empower_engine::project::Project::new();
+    let graph = project
+        .assets
+        .get_node_graph_mut(&project.entry_graph)
+        .unwrap();
+
+    let list = graph.add_node(ListNode::new(), None);
+    let math_graph = graph.add_node(MathGraphNode, None);
+
+    // Default ListNode produces list<integer>, which is incompatible with MathGraphNode (list<point2d>).
+    assert!(
+        graph
+            .add_connection(&list.output_port_keys[0], &math_graph.input_port_keys[1])
+            .is_err()
+    );
+
+    // Switching ListNode to point2d produces list<point2d>, which connects cleanly.
+    let mut point_list = ListNode::new();
+    point_list.value_type = "point2d".to_string();
+    graph.nodes.get_mut(&list.node_key).unwrap().kind = Box::new(point_list);
+    graph.refresh_node(&list.node_key);
+
+    let list_output = graph.nodes.get(&list.node_key).unwrap().output_port_keys[0];
+    graph
+        .add_connection(&list_output, &math_graph.input_port_keys[1])
+        .unwrap();
+
+    // Switching ListNode to float automatically disconnects the now-incompatible wire.
+    let mut float_list = ListNode::new();
+    float_list.value_type = "float".to_string();
+    graph.nodes.get_mut(&list.node_key).unwrap().kind = Box::new(float_list);
+    graph.refresh_node(&list.node_key);
+
+    assert!(
+        !graph
+            .connections_in
+            .contains_key(&math_graph.input_port_keys[1])
+    );
+}
+
+#[test]
+fn custom_port_default_values_are_preserved() {
+    let mut graph = empower_engine::node_graph::NodeGraph::new("defaults");
+    let wait = graph.add_node(WaitNode, None);
+    let ranged_loop = graph.add_node(LoopNode::ranged(), None);
+
+    assert_eq!(
+        graph.ports[&wait.input_port_keys[1]].value,
+        Some(Value::Float(1.0))
+    );
+    assert_eq!(
+        graph.ports[&ranged_loop.input_port_keys[1]].value,
+        Some(Value::Integer(0))
+    );
+    assert_eq!(
+        graph.ports[&ranged_loop.input_port_keys[2]].value,
+        Some(Value::Integer(1))
+    );
+    assert_eq!(
+        graph.ports[&ranged_loop.input_port_keys[3]].value,
+        Some(Value::Integer(10))
+    );
+
+    // Editing an input port's value still matches the port's type definition.
+    graph
+        .set_port_value(ranged_loop.input_port_keys[3], Value::Integer(25))
+        .unwrap();
+    let expected_inputs = graph.nodes[&ranged_loop.node_key]
+        .kind
+        .input_port_definitions();
+    assert!(
+        graph.ports[&ranged_loop.input_port_keys[3]].matches_definition(&expected_inputs[3])
+    );
 }
 
 #[test]

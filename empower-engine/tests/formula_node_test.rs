@@ -316,7 +316,7 @@ fn formula_node_switches_between_expression_and_math_function_modes() {
             .ports
             .get(&function_output_port)
             .unwrap()
-            .compatability[0]
+            .compatible_types[0]
             .type_string(),
         "math_function"
     );

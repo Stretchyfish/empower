@@ -1,10 +1,10 @@
 use super::NodeKind;
 use crate::{
     assets::Assets,
-    compiler::{CompilePlan, CompilePlanStep, Instruction, RegisterAddress, formula::MathFunction},
+    compiler::{CompilePlan, CompilePlanStep, Instruction, RegisterAddress},
     node_graph::port::PortDefinition,
     project::ProjectState,
-    value::Value,
+    value::{BaseType, ValueType},
 };
 use serde::{Deserialize, Serialize};
 
@@ -22,10 +22,10 @@ impl NodeKind for PrintNode {
             PortDefinition::new_input_data_port(
                 "value".to_string(),
                 vec![
-                    Value::Integer(0),
-                    Value::Float(0.0),
-                    Value::Text(String::new()),
-                    Value::MathFunction(MathFunction::default()),
+                    ValueType::single(BaseType::Integer),
+                    ValueType::single(BaseType::Float),
+                    ValueType::single(BaseType::Text),
+                    ValueType::single(BaseType::MathFunction),
                 ],
             ),
         ]

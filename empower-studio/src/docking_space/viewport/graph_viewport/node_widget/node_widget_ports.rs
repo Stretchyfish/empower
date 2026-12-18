@@ -2,7 +2,7 @@ use std::collections::{HashMap, VecDeque};
 
 use empower_engine::node_graph::port::{PortDirection, PortKind};
 use empower_engine::node_graph::{NodeGraphKey, Port};
-use empower_engine::value::Value;
+use empower_engine::value::{BaseType, ContainerKind, Value, ValueType};
 
 use super::GraphViewportAction;
 
@@ -54,27 +54,29 @@ pub fn show(
         // @TODO, take a second look at this, should only ever fail when its exec port
         if let Some(value) = port.value.as_ref() {
             value.type_string()
-        } else if !port.compatability.is_empty() {
-            port.compatability[0].type_string()
+        } else if let Some(first_type) = port.compatible_types.first() {
+            first_type.type_string()
         } else {
             "".to_string()
         }
+    } else if let Some(value) = port.value.as_ref() {
+        value.type_string() + " (" + value.to_string().as_str() + ")"
+    } else if let Some(first_type) = port.compatible_types.first() {
+        let default_value = first_type.default_value();
+        "undefined, will default to: ".to_string()
+            + first_type.type_string().as_str()
+            + " ("
+            + default_value.to_string().as_str()
+            + ")"
     } else {
-        if let Some(value) = port.value.as_ref() {
-            value.type_string() + " (" + value.to_string().as_str() + ")"
-        } else if !port.compatability.is_empty() {
-            "undefined, will default to: ".to_string()
-                + port.compatability[0].type_string().as_str()
-                + " ("
-                + port.compatability[0].to_string().as_str()
-                + ")"
-        } else {
-            "undefined".to_string()
-        }
+        "undefined".to_string()
     };
 
-    let compatible_type_text: Vec<String> =
-        port.compatability.iter().map(|e| e.type_string()).collect();
+    let compatible_type_text: Vec<String> = port
+        .compatible_types
+        .iter()
+        .map(|value_type| value_type.type_string())
+        .collect();
 
     port_response.on_hover_text(format!("{} : {:?}", type_text, compatible_type_text));
 
@@ -241,11 +243,11 @@ pub enum EditablePortValue {
 
 impl EditablePortValue {
     pub fn from(port: &Port) -> Self {
-        let value = if port.compatability.is_empty() {
-            None
-        } else {
-            Some(port.compatability[0].clone())
-        };
+        let value = port.value.clone().or_else(|| {
+            port.compatible_types
+                .first()
+                .map(|value_type| value_type.default_value())
+        });
 
         match &value {
             None => EditablePortValue::None,
@@ -261,38 +263,33 @@ impl EditablePortValue {
         }
     }
 
-    pub fn attempt_to_convert_to_value(&self, compatabilities: &Vec<Value>) -> Option<Value> {
+    pub fn attempt_to_convert_to_value(&self, compatible_types: &[ValueType]) -> Option<Value> {
         match &self {
             EditablePortValue::None => None,
-            EditablePortValue::TextBox(text) => attempt_to_parse_text(text, compatabilities),
+            EditablePortValue::TextBox(text) => attempt_to_parse_text(text, compatible_types),
             EditablePortValue::CheckBox(toggle) => Some(Value::Bool(*toggle)),
             EditablePortValue::TwoBox(text1, text2) => attempt_to_parse_two_box(text1, text2),
         }
     }
 }
 
-fn attempt_to_parse_text(text: &str, compatabilities: &Vec<Value>) -> Option<Value> {
-    for value in compatabilities {
-        match value {
-            Value::Integer(_) => {
-                let parsed = text.parse::<i32>();
-
-                if parsed.is_err() {
-                    continue;
+fn attempt_to_parse_text(text: &str, compatible_types: &[ValueType]) -> Option<Value> {
+    for value_type in compatible_types {
+        match (value_type.base, value_type.container) {
+            (BaseType::Integer, ContainerKind::Single) => {
+                if let Ok(parsed) = text.parse::<i32>() {
+                    return Some(Value::Integer(parsed));
                 }
-
-                return Some(Value::Integer(parsed.unwrap()));
             }
-            Value::Float(_) => {
-                let parsed = text.parse::<f32>();
-
-                if parsed.is_err() {
-                    continue;
+            (BaseType::Float, ContainerKind::Single) => {
+                if let Ok(parsed) = text.parse::<f32>() {
+                    return Some(Value::Float(parsed));
                 }
-
-                return Some(Value::Float(parsed.unwrap()));
             }
-            _ => todo!(),
+            (BaseType::Text, ContainerKind::Single) => {
+                return Some(Value::Text(text.to_string()));
+            }
+            _ => continue,
         }
     }
 
@@ -314,9 +311,56 @@ fn attempt_to_parse_two_box(text1: &str, text2: &str) -> Option<Value> {
 
     Some(Value::Point2d(parsed1.unwrap(), parsed2.unwrap()))
 }
-// Value::Integer( int ) => PortEdit::Text( int.to_string() ),
-// Value::Float( float ) => PortEdit::Text( float.to_string() ),
-// Value::Bool( boolean ) => PortEdit::CheckBox( *boolean ),
-// Value::Image( _ ) => PortEdit::None,
-// Value::Point2d( x, y ) => PortEdit::TwoBox( x.to_string(), y.to_string() ),
-// Value::List( _ ) => PortEdit::None,
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use empower_engine::node_graph::port::PortDefinition;
+
+    #[test]
+    fn editable_port_value_uses_port_default_and_handles_mixed_types_without_panicking() {
+        let wait_port = Port::new(
+            1,
+            1,
+            PortDefinition::new_input_data_port(
+                "seconds".to_string(),
+                vec![ValueType::single(BaseType::Float)],
+            )
+            .with_default_value(Value::Float(1.5)),
+        );
+        match EditablePortValue::from(&wait_port) {
+            EditablePortValue::TextBox(text) => assert_eq!(text, "1.5"),
+            _ => panic!("expected TextBox for float port"),
+        }
+
+        let print_types = [
+            ValueType::single(BaseType::Integer),
+            ValueType::single(BaseType::Float),
+            ValueType::single(BaseType::Text),
+            ValueType::single(BaseType::MathFunction),
+        ];
+        assert_eq!(
+            EditablePortValue::TextBox("42".to_string()).attempt_to_convert_to_value(&print_types),
+            Some(Value::Integer(42))
+        );
+        assert_eq!(
+            EditablePortValue::TextBox("3.5".to_string()).attempt_to_convert_to_value(&print_types),
+            Some(Value::Float(3.5))
+        );
+        assert_eq!(
+            EditablePortValue::TextBox("hello".to_string())
+                .attempt_to_convert_to_value(&print_types),
+            Some(Value::Text("hello".to_string()))
+        );
+
+        let numeric_and_list = [
+            ValueType::single(BaseType::Integer),
+            ValueType::list(BaseType::Point2d),
+        ];
+        assert_eq!(
+            EditablePortValue::TextBox("not_a_number".to_string())
+                .attempt_to_convert_to_value(&numeric_and_list),
+            None
+        );
+    }
+}

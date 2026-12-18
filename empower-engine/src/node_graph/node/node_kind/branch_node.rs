@@ -4,7 +4,7 @@ use crate::{
     compiler::{CompilePlan, CompilePlanStep, RegisterAddress},
     node_graph::port::PortDefinition,
     project::ProjectState,
-    value::Value,
+    value::{BaseType, ValueType},
 };
 use serde::{Deserialize, Serialize};
 
@@ -19,7 +19,10 @@ impl NodeKind for BranchNode {
     fn input_port_definitions(&self) -> Vec<PortDefinition> {
         vec![
             PortDefinition::new_input_execution_port(""),
-            PortDefinition::new_input_data_port("condition".to_string(), vec![Value::Bool(false)]),
+            PortDefinition::new_input_data_port(
+                "condition".to_string(),
+                vec![ValueType::single(BaseType::Bool)],
+            ),
         ]
     }
     fn output_port_definitions(&self) -> Vec<PortDefinition> {

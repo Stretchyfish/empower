@@ -4,7 +4,7 @@ use crate::{
     compiler::{CompilePlan, CompilePlanStep, Instruction, RegisterAddress},
     node_graph::port::PortDefinition,
     project::ProjectState,
-    value::Value,
+    value::{BaseType, Value, ValueType},
 };
 use serde::{Deserialize, Serialize};
 
@@ -19,7 +19,11 @@ impl NodeKind for WaitNode {
     fn input_port_definitions(&self) -> Vec<PortDefinition> {
         vec![
             PortDefinition::new_input_execution_port(""),
-            PortDefinition::new_input_data_port("seconds".to_string(), vec![Value::Float(1.0)]),
+            PortDefinition::new_input_data_port(
+                "seconds".to_string(),
+                vec![ValueType::single(BaseType::Float)],
+            )
+            .with_default_value(Value::Float(1.0)),
         ]
     }
     fn output_port_definitions(&self) -> Vec<PortDefinition> {

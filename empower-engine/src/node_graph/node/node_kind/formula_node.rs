@@ -5,14 +5,14 @@ use crate::{
     assets::Assets,
     compiler::{
         CompilePlan, CompilePlanStep, Instruction, RegisterAddress,
-        formula::{MathFunction, ParsedFormula, parse_formula_input},
+        formula::{ParsedFormula, parse_formula_input},
     },
     node_graph::{
         node::{RichTextMode, SettingsKind},
         port::PortDefinition,
     },
     project::ProjectState,
-    value::Value,
+    value::{BaseType, ValueType},
 };
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -95,7 +95,10 @@ impl NodeKind for FormulaNode {
             .map(|name| {
                 PortDefinition::new_input_data_port(
                     name.clone(),
-                    vec![Value::Float(0.0), Value::Integer(0)],
+                    vec![
+                        ValueType::single(BaseType::Float),
+                        ValueType::single(BaseType::Integer),
+                    ],
                 )
             })
             .collect()
@@ -111,11 +114,11 @@ impl NodeKind for FormulaNode {
         match function_name {
             Some(name) => vec![PortDefinition::new_output_data_port(
                 name.to_string(),
-                vec![Value::MathFunction(MathFunction::default())],
+                vec![ValueType::single(BaseType::MathFunction)],
             )],
             None => vec![PortDefinition::new_output_data_port(
                 "result".to_string(),
-                vec![Value::Float(0.0)],
+                vec![ValueType::single(BaseType::Float)],
             )],
         }
     }

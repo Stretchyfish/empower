@@ -6,7 +6,7 @@ use crate::{
     compiler::{CompilePlan, CompilePlanStep, Instruction, RegisterAddress},
     node_graph::{node::SettingsKind, port::PortDefinition},
     project::ProjectState,
-    value::Value,
+    value::{BaseType, Value, ValueType},
 };
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -48,16 +48,19 @@ impl NodeKind for LoopNode {
                     PortDefinition::new_input_execution_port(""),
                     PortDefinition::new_input_data_port(
                         "start".to_string(),
-                        vec![Value::Integer(0)],
-                    ),
+                        vec![ValueType::single(BaseType::Integer)],
+                    )
+                    .with_default_value(Value::Integer(0)),
                     PortDefinition::new_input_data_port(
                         "interval".to_string(),
-                        vec![Value::Integer(1)],
-                    ),
+                        vec![ValueType::single(BaseType::Integer)],
+                    )
+                    .with_default_value(Value::Integer(1)),
                     PortDefinition::new_input_data_port(
                         "stop".to_string(),
-                        vec![Value::Integer(10)],
-                    ),
+                        vec![ValueType::single(BaseType::Integer)],
+                    )
+                    .with_default_value(Value::Integer(10)),
                 ]
             }
             _ => {
@@ -73,11 +76,11 @@ impl NodeKind for LoopNode {
                     PortDefinition::new_output_execution_port(""),
                     PortDefinition::new_output_data_port(
                         "condition".to_string(),
-                        vec![Value::Bool(false)],
+                        vec![ValueType::single(BaseType::Bool)],
                     ),
                     PortDefinition::new_output_data_port(
                         "value".to_string(),
-                        vec![Value::Integer(0)],
+                        vec![ValueType::single(BaseType::Integer)],
                     ),
                 ]
             }

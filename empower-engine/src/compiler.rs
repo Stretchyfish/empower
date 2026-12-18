@@ -301,11 +301,11 @@ fn check_node_graph_compile_integrity(node_graph: &NodeGraph) -> Result<(), Stri
             PortKind::Data => {}
         }
 
-        if port.compatability.is_empty()
+        if port.compatible_types.is_empty()
         // @TODO, this function might not even be needed anymore, due to new implementation
         {
             return Err(format!(
-                "Port ({}), does not contain value values",
+                "Port ({}), does not contain compatible types",
                 port_key
             ));
         }

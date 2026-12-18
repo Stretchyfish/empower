@@ -360,7 +360,9 @@ fn test_list_feeds_math_graph_compile() {
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
         let start = graph.get_node_handle(graph.start_node_key);
-        let list = graph.add_node(ListNode::new(), None);
+        let mut point_list = ListNode::new();
+        point_list.value_type = "point2d".to_string();
+        let list = graph.add_node(point_list, None);
         let math_graph = graph.add_node(MathGraphNode, None);
 
         graph
@@ -374,8 +376,14 @@ fn test_list_feeds_math_graph_compile() {
     let result = compile(&mut project, &CompileSettings::new()).unwrap();
     let instructions = &result.program.compiled_graphs[&project.entry_graph].instructions;
 
-    assert_eq!(instructions[0], Instruction::SetConst(0, Value::Integer(0)));
-    assert_eq!(instructions[1], Instruction::SetConst(1, Value::Integer(0)));
+    assert_eq!(
+        instructions[0],
+        Instruction::SetConst(0, Value::Point2d(0.0, 0.0))
+    );
+    assert_eq!(
+        instructions[1],
+        Instruction::SetConst(1, Value::Point2d(0.0, 0.0))
+    );
     assert_eq!(instructions[2], Instruction::CreateList(vec![0, 1], 2));
     assert_eq!(instructions[3], Instruction::ShowMathGraph(2));
     assert_eq!(instructions[4], Instruction::Return);

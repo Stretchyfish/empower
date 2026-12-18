@@ -1,4 +1,4 @@
-use crate::value::Value;
+use crate::value::{BaseType, ContainerKind, Value, ValueType};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -10,38 +10,33 @@ pub enum PortEdit {
 }
 
 impl PortEdit {
-    pub fn convert_to_value(&self, compatabilities: &Vec<Value>) -> Option<Value> {
+    pub fn convert_to_value(&self, compatible_types: &[ValueType]) -> Option<Value> {
         match &self {
             PortEdit::None => None,
-            PortEdit::Text(text) => attempt_to_parse_text(text, compatabilities),
+            PortEdit::Text(text) => attempt_to_parse_text(text, compatible_types),
             PortEdit::CheckBox(toggle) => Some(Value::Bool(*toggle)),
             PortEdit::TwoBox(text1, text2) => attempt_to_parse_two_box(text1, text2),
         }
     }
 }
 
-fn attempt_to_parse_text(text: &str, compatabilities: &Vec<Value>) -> Option<Value> {
-    for value in compatabilities {
-        match value {
-            Value::Integer(_) => {
-                let parsed = text.parse::<i32>();
-
-                if parsed.is_err() {
-                    continue;
+fn attempt_to_parse_text(text: &str, compatible_types: &[ValueType]) -> Option<Value> {
+    for value_type in compatible_types {
+        match (value_type.base, value_type.container) {
+            (BaseType::Integer, ContainerKind::Single) => {
+                if let Ok(parsed) = text.parse::<i32>() {
+                    return Some(Value::Integer(parsed));
                 }
-
-                return Some(Value::Integer(parsed.unwrap()));
             }
-            Value::Float(_) => {
-                let parsed = text.parse::<f32>();
-
-                if parsed.is_err() {
-                    continue;
+            (BaseType::Float, ContainerKind::Single) => {
+                if let Ok(parsed) = text.parse::<f32>() {
+                    return Some(Value::Float(parsed));
                 }
-
-                return Some(Value::Float(parsed.unwrap()));
             }
-            _ => todo!(),
+            (BaseType::Text, ContainerKind::Single) => {
+                return Some(Value::Text(text.to_string()));
+            }
+            _ => continue,
         }
     }
 
