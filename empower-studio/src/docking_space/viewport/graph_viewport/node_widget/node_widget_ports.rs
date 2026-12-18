@@ -105,9 +105,16 @@ pub fn show(
     let port_position = *node_position + layout.port_offset(port.direction, port_index);
     let port_rect = egui::Rect::from_center_size(port_position, PORT_SIZE);
 
+    let is_input = port.direction == PortDirection::Input;
     let port_response = ui.interact(
         port_rect,
-        egui::Id::from(graph_viewport_title.to_owned() + "_port_" + port_key.to_string().as_str()),
+        egui::Id::new((
+            graph_viewport_title,
+            "port",
+            port.node_key,
+            is_input,
+            port_index,
+        )),
         egui::Sense::click_and_drag(),
     );
 
@@ -185,6 +192,8 @@ pub fn show(
 
     if !cached_editable_port_value.contains_key(port_key) {
         cached_editable_port_value.insert(*port_key, EditablePortValue::from(port));
+    } else if matches!(EditablePortValue::from(port), EditablePortValue::None) {
+        cached_editable_port_value.insert(*port_key, EditablePortValue::None);
     }
 
     let port_text_position = port_position
@@ -255,9 +264,13 @@ pub fn show(
                 egui::Rect::from_min_size(port_edit_position, port_edit_box_size);
 
             let text_edit = egui::TextEdit::singleline(text)
-                // .char_limit(5)
+                .id(egui::Id::new((
+                    graph_viewport_title,
+                    "port_edit",
+                    port.node_key,
+                    port_index,
+                )))
                 .font(egui::FontId::proportional(35.0))
-                // .interactive(!port_has_connection)
                 .text_color(text_edit_color)
                 .background_color(egui::Color32::BLACK);
 
@@ -268,7 +281,16 @@ pub fn show(
             let size = super::layout::checkbox_size(ui);
             let center = egui::pos2(port_edit_position.x + size.x / 2.0, port_position.y);
             let rect = egui::Rect::from_center_size(center, size);
-            ui.put(rect, egui::Checkbox::without_text(toggle)).changed()
+            ui.push_id(
+                (
+                    graph_viewport_title,
+                    "port_checkbox",
+                    port.node_key,
+                    port_index,
+                ),
+                |ui| ui.put(rect, egui::Checkbox::without_text(toggle)).changed(),
+            )
+            .inner
         }
         EditablePortValue::TwoBox(text1, text2) => {
             let port_value_box_size = egui::Vec2 {
@@ -278,33 +300,50 @@ pub fn show(
 
             let mut box_one_changed = false;
             let mut box_two_changed = false;
-            ui.horizontal(|ui| {
-                let text_edit =
-                    egui::TextEdit::singleline(text1).font(egui::FontId::proportional(35.0));
-                box_one_changed = ui
-                    .put(
-                        egui::Rect::from_min_size(port_edit_position, port_value_box_size),
-                        text_edit,
-                    )
-                    .changed();
+            ui.push_id(
+                (
+                    graph_viewport_title,
+                    "port_two_box",
+                    port.node_key,
+                    port_index,
+                ),
+                |ui| {
+                    ui.horizontal(|ui| {
+                        let text_edit = egui::TextEdit::singleline(text1)
+                            .id(egui::Id::new((
+                                graph_viewport_title,
+                                "port_edit_x",
+                                port.node_key,
+                                port_index,
+                            )))
+                            .font(egui::FontId::proportional(35.0));
+                        box_one_changed = ui
+                            .put(
+                                egui::Rect::from_min_size(port_edit_position, port_value_box_size),
+                                text_edit,
+                            )
+                            .changed();
 
-                let text_edit =
-                    egui::TextEdit::singleline(text2).font(egui::FontId::proportional(35.0));
-                box_two_changed = ui
-                    .put(
-                        egui::Rect::from_min_size(
-                            port_edit_position + egui::Vec2 { x: 60.0, y: 0.0 },
-                            port_value_box_size,
-                        ),
-                        text_edit,
-                    )
-                    .changed();
-
-                // let text_edit = egui::TextEdit::singleline(to).font(egui::FontId::proportional(35.0));
-                // ui.put(
-                //     egui::Rect::from_min_size(port_edit_position + egui::Vec2 { x: 120.0, y: 0.0 }, input_port_value_box_size),
-                //     text_edit);
-            });
+                        let text_edit = egui::TextEdit::singleline(text2)
+                            .id(egui::Id::new((
+                                graph_viewport_title,
+                                "port_edit_y",
+                                port.node_key,
+                                port_index,
+                            )))
+                            .font(egui::FontId::proportional(35.0));
+                        box_two_changed = ui
+                            .put(
+                                egui::Rect::from_min_size(
+                                    port_edit_position + egui::Vec2 { x: 60.0, y: 0.0 },
+                                    port_value_box_size,
+                                ),
+                                text_edit,
+                            )
+                            .changed();
+                    });
+                },
+            );
 
             box_one_changed || box_two_changed
         }

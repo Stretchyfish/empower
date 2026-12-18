@@ -69,8 +69,8 @@ pub fn show_rich_text_edit(
 }
 
 fn show_pretty_math_preview(ui: &mut egui::Ui, edit_id: egui::Id, text: &str, width: f32) {
-    let (rect, response) =
-        ui.allocate_exact_size(egui::vec2(width, BOX_HEIGHT), egui::Sense::click());
+    let (_, rect) = ui.allocate_space(egui::vec2(width, BOX_HEIGHT));
+    let response = ui.interact(rect, edit_id, egui::Sense::click());
 
     let (fill, stroke_color) = if response.hovered() {
         (PREVIEW_HOVER_FILL_COLOR, PREVIEW_HOVER_STROKE_COLOR)

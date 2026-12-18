@@ -329,7 +329,8 @@ impl GraphViewport {
                     );
                 }
 
-                let node_keys: Vec<NodeGraphKey> = node_graph.nodes.keys().cloned().collect();
+                let mut node_keys: Vec<NodeGraphKey> = node_graph.nodes.keys().copied().collect();
+                node_keys.sort_unstable();
 
                 for node_key in node_keys {
                     if self.selected_nodes.contains(&node_key) {
@@ -823,14 +824,33 @@ impl GraphViewport {
                 }
 
                 GraphViewportAction::DeleteSelectedNodes => {
-                    let graph = studio_context
-                        .get_project_mut()
-                        .assets
-                        .get_node_graph_mut(&self.graph_asset_id)
-                        .unwrap();
+                    let mut removed_port_keys = Vec::new();
+                    {
+                        let graph = studio_context
+                            .get_project_mut()
+                            .assets
+                            .get_node_graph_mut(&self.graph_asset_id)
+                            .unwrap();
 
-                    for node_key in &self.selected_nodes {
-                        graph.remove_node(node_key);
+                        for node_key in &self.selected_nodes {
+                            if let Some(node) = graph.nodes.get(node_key) {
+                                removed_port_keys.extend(node.input_port_keys.iter().copied());
+                                removed_port_keys.extend(node.output_port_keys.iter().copied());
+                            }
+                            graph.remove_node(node_key);
+                        }
+                    }
+
+                    let cache = studio_context.get_cache_mut();
+                    for port_key in &removed_port_keys {
+                        cache.session.cached_port_positions.remove(port_key);
+                        cache.session.cached_editable_port_value.remove(port_key);
+                    }
+
+                    if let Some(selected_port) = self.selected_port
+                        && removed_port_keys.contains(&selected_port)
+                    {
+                        self.selected_port = None;
                     }
 
                     self.selected_nodes.clear();
