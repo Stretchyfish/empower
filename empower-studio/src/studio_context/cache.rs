@@ -6,7 +6,7 @@ mod persistent_cache;
 pub use persistent_cache::PersistentCache;
 
 mod session_cache;
-pub use session_cache::SessionCache;
+pub use session_cache::{RuntimeNodeError, SessionCache, TerminalEntry};
 
 const CONFIG_CACHE_FILE_NAME: &str = "cache.json";
 

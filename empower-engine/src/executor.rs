@@ -1,5 +1,5 @@
 use egui_plot::{Legend, Line, Plot, PlotPoints};
-use std::{collections::HashMap, path::PathBuf, str::FromStr};
+use std::collections::HashMap;
 
 use crate::{
     assets::AssetId,
@@ -17,6 +17,9 @@ mod executor_output;
 pub use executor_output::ExecuteUnit;
 pub use executor_output::ExecutorOutput;
 
+mod runtime_error;
+pub use runtime_error::{RuntimeError, RuntimeErrorKind};
+
 mod window_manager;
 use window_manager::WindowManager;
 
@@ -31,6 +34,7 @@ pub struct Executor {
     window_manager: WindowManager,
 
     frames: Vec<GraphFrame>,
+    last_error: Option<RuntimeError>,
 }
 
 impl Executor {
@@ -44,6 +48,7 @@ impl Executor {
             window_manager: WindowManager::new(),
 
             frames: vec![initial_frame],
+            last_error: None,
         }
     }
 
@@ -51,7 +56,24 @@ impl Executor {
         !self.frames.is_empty()
     }
 
-    pub fn run(&mut self, ui: Option<&mut egui::Ui>) -> ExecutorOutput {
+    pub fn last_error(&self) -> Option<&RuntimeError> {
+        self.last_error.as_ref()
+    }
+
+    fn halt_with_error(
+        &mut self,
+        execution_output: &mut ExecutorOutput,
+        graph_id: AssetId,
+        instruction_address: InstructionAddress,
+        kind: RuntimeErrorKind,
+    ) {
+        let error = RuntimeError::new(graph_id, instruction_address, kind);
+        self.last_error = Some(error.clone());
+        execution_output.error = Some(error);
+        self.frames.clear();
+    }
+
+    pub fn run(&mut self, mut ui: Option<&mut egui::Ui>) -> ExecutorOutput {
         let mut execution_output = ExecutorOutput::new(); // @TODO, sice of instructions can be preallocated to the number of pointers
 
         if self.frames.is_empty() {
@@ -59,9 +81,20 @@ impl Executor {
         }
 
         let mut execution_actions = Vec::new();
+        let mut runtime_failure: Option<(AssetId, InstructionAddress, RuntimeErrorKind)> = None;
 
-        for (frame_index, frame) in self.frames.iter_mut().enumerate() {
-            let graph = self.program.compiled_graphs.get(&frame.graph_id).unwrap();
+        'frame_loop: for (frame_index, frame) in self.frames.iter_mut().enumerate() {
+            let Some(graph) = self.program.compiled_graphs.get(&frame.graph_id) else {
+                runtime_failure = Some((
+                    frame.graph_id,
+                    0,
+                    RuntimeErrorKind::MissingAsset(format!(
+                        "Compiled graph '{}' was not found",
+                        frame.graph_id
+                    )),
+                ));
+                break 'frame_loop;
+            };
 
             let time_now = std::time::Instant::now();
 
@@ -75,7 +108,7 @@ impl Executor {
                         {
                             execution_output.execute_units.push( ExecuteUnit {
                                                                         graph_id: frame.graph_id,
-                                                                        instruction_address: pointer.next_address - 1
+                                                                        instruction_address: pointer.next_address.saturating_sub(1)
                                                                         }
                                                                     ); // @TODo, look into if this can be done in another way
                             continue;
@@ -85,32 +118,54 @@ impl Executor {
                     },
                     InstructionPointerState::ShowImage( window_name, image_asset_id ) =>
                     {
+                        let Some(egui_ui) = ui.as_deref_mut() else {
+                            runtime_failure = Some((
+                                frame.graph_id,
+                                pointer.next_address.saturating_sub(1),
+                                RuntimeErrorKind::Internal(
+                                    "ShowImage requires a GUI context".to_string(),
+                                ),
+                            ));
+                            break 'frame_loop;
+                        };
+
+                        let image = if let Some(asset_id) = image_asset_id {
+                            match self.program.loaded_assets.loaded_images.get(asset_id) {
+                                Some(image) => Some(image),
+                                None => {
+                                    runtime_failure = Some((
+                                        frame.graph_id,
+                                        pointer.next_address.saturating_sub(1),
+                                        RuntimeErrorKind::MissingAsset(format!(
+                                            "Image asset '{}' is not loaded",
+                                            asset_id
+                                        )),
+                                    ));
+                                    break 'frame_loop;
+                                }
+                            }
+                        } else {
+                            None
+                        };
+
                         let mut window_got_closed = false;
-                        ui.as_ref().unwrap().show_viewport_immediate(
+                        egui_ui.show_viewport_immediate(
                             egui::ViewportId::from_hash_of(window_name.clone()),
                             egui::ViewportBuilder::default()
-                            .with_title(window_name)
-                            .with_inner_size([600.0, 400.0]),
+                                .with_title(window_name)
+                                .with_inner_size([600.0, 400.0]),
                             |ui, _class| {
-
                                 window_got_closed = ui.input(|i| i.viewport().close_requested());
 
-                                if image_asset_id.is_none()
-                                {
-
-                                }
-                                else
-                                {
-                                    let image = self.program.loaded_assets.loaded_images.get(&image_asset_id.unwrap()).expect("image asset id is not in loaded_assets");
-
-                                    let image_texture = ui.load_texture("image", image.clone(), Default::default());
+                                if let Some(image) = image {
+                                    let image_texture =
+                                        ui.load_texture("image", image.clone(), Default::default());
                                     ui.image(&image_texture);
                                 }
                             },
                         );
 
-                        if !window_got_closed
-                        {
+                        if !window_got_closed {
                             continue;
                         }
 
@@ -119,14 +174,24 @@ impl Executor {
                     },
                     InstructionPointerState::ShowMathGraph( window_name, content ) =>
                     {
+                        let Some(egui_ui) = ui.as_deref_mut() else {
+                            runtime_failure = Some((
+                                frame.graph_id,
+                                pointer.next_address.saturating_sub(1),
+                                RuntimeErrorKind::Internal(
+                                    "ShowMathGraph requires a GUI context".to_string(),
+                                ),
+                            ));
+                            break 'frame_loop;
+                        };
+
                         let mut window_got_closed = false;
-                        ui.as_ref().unwrap().show_viewport_immediate(
+                        egui_ui.show_viewport_immediate(
                             egui::ViewportId::from_hash_of(window_name.clone()),
                             egui::ViewportBuilder::default()
-                            .with_title(window_name)
-                            .with_inner_size([600.0, 400.0]),
+                                .with_title(window_name)
+                                .with_inner_size([600.0, 400.0]),
                             |ui, _class| {
-
                                 window_got_closed = ui.input(|i| i.viewport().close_requested());
 
                                 let mut plot = Plot::new(window_name).legend(Legend::default());
@@ -162,8 +227,7 @@ impl Executor {
                             },
                         );
 
-                        if !window_got_closed
-                        {
+                        if !window_got_closed {
                             continue;
                         }
 
@@ -172,261 +236,74 @@ impl Executor {
                     }
                 }
 
-                let next_instruction = &graph.instructions.get(pointer.next_address).unwrap();
+                let instruction_address = pointer.next_address;
+                let Some(next_instruction) = graph.instructions.get(instruction_address) else {
+                    runtime_failure = Some((
+                        frame.graph_id,
+                        instruction_address,
+                        RuntimeErrorKind::Internal(format!(
+                            "Instruction address {} is out of bounds",
+                            instruction_address
+                        )),
+                    ));
+                    break 'frame_loop;
+                };
 
-                match next_instruction {
-                    Instruction::SetConst(register_address, value) => {
-                        frame
-                            .value_registers
-                            .insert(*register_address, value.clone());
-                    }
-                    Instruction::Copy(from_register_address, to_register_address) => {
-                        frame.value_registers.insert(
-                            *to_register_address,
-                            frame
-                                .value_registers
-                                .get(from_register_address)
-                                .unwrap()
-                                .clone(),
-                        );
-                    }
-                    Instruction::CreateList(
-                        list_element_register_addresses,
-                        to_register_address,
-                    ) => {
-                        let mut elements =
-                            Vec::with_capacity(list_element_register_addresses.len());
+                let step_result = execute_instruction(
+                    next_instruction,
+                    &self.program,
+                    &mut self.window_manager,
+                    frame_index,
+                    pointer_index,
+                    &mut frame.value_registers,
+                    pointer,
+                    ui.is_some(),
+                    &mut execution_output,
+                    &mut execution_actions,
+                );
 
-                        for register_address in list_element_register_addresses {
-                            elements
-                                .push(frame.value_registers.get(register_address).unwrap().clone());
-                        }
-
-                        frame
-                            .value_registers
-                            .insert(*to_register_address, Value::List(elements));
-                    }
-                    Instruction::Jump(instruction_address) => {
-                        pointer.next_address = *instruction_address;
-                        continue; // To skip the pointer increment in the end
-                    }
-                    Instruction::Print(register_address) => {
-                        let text = frame
-                            .value_registers
-                            .get(register_address)
-                            .unwrap()
-                            .to_string();
-                        println!("{}", text);
-
-                        execution_output.outputs.push(text);
-                    }
-                    Instruction::Return => {
-                        execution_actions
-                            .push(ExecutionAction::RemovePointer(frame_index, pointer_index));
-                    }
-                    Instruction::JumpIfFalse(instruction_address, register_address) => {
-                        if !frame
-                            .value_registers
-                            .get(register_address)
-                            .unwrap()
-                            .as_bool()
-                        {
-                            pointer.next_address = *instruction_address;
-                            continue; // To skip the pointer increment in the end
-                        }
-                    }
-                    Instruction::Wait(register_address) => {
-                        pointer.state = InstructionPointerState::Sleeping(
-                            std::time::Instant::now()
-                                + std::time::Duration::from_secs_f32(
-                                    frame
-                                        .value_registers
-                                        .get(register_address)
-                                        .unwrap()
-                                        .as_f32(),
-                                ),
-                        );
-                    }
-                    Instruction::CallGraph(node_graph_id) => {
-                        execution_actions.push(ExecutionAction::AddFrame(*node_graph_id));
-                    }
-                    Instruction::ShowImage(register_address) => {
-                        let image_asset_id = frame
-                            .value_registers
-                            .get(register_address)
-                            .unwrap()
-                            .as_asset_id();
-
-                        let window_name =
-                            self.window_manager.add_new_window("show image".to_string());
-                        pointer.state =
-                            InstructionPointerState::ShowImage(window_name, image_asset_id);
-                    }
-                    Instruction::Fork(instruction_address) => {
-                        execution_actions.push(ExecutionAction::AddPointer(
-                            frame_index,
-                            pointer_index,
-                            *instruction_address,
-                        ));
-                    }
-                    Instruction::Join => {
-                        if pointer.active_children > 0 {
-                            continue;
-                        }
-                    }
-                    Instruction::ShowMathGraph(register_address) => {
-                        let content = match frame.value_registers.get(register_address).unwrap() {
-                            Value::List(list) => {
-                                let mut points = Vec::with_capacity(list.len());
-                                for point_value in list {
-                                    match point_value {
-                                        Value::Point2d(x, y) => points.push([*x as f64, *y as f64]),
-                                        _ => {
-                                            panic!("tried to read invalid value in show math graph")
-                                        }
-                                    }
-                                }
-                                MathGraphContent::Points(points)
-                            }
-                            Value::MathFunction(function) => {
-                                if function.parameter_count != 1 {
-                                    panic!(
-                                        "ShowMathGraph only supports single-variable functions, got '{}' with {} parameters",
-                                        function.name, function.parameter_count
-                                    );
-                                }
-                                MathGraphContent::Function(function.clone())
-                            }
-                            other => panic!(
-                                "unsupported value type '{}' in show math graph",
-                                other.type_string()
-                            ),
-                        };
-
-                        let window_name = self
-                            .window_manager
-                            .add_new_window("show math graph".to_string());
-                        pointer.state =
-                            InstructionPointerState::ShowMathGraph(window_name, content);
-                    }
-                    Instruction::Add(
-                        register_address_1,
-                        register_address_2,
-                        result_register_address,
-                    ) => {
-                        // @TODO, make this add work on multiple value types
-                        let added_result = frame.value_registers[register_address_1].as_i32()
-                            + frame.value_registers[register_address_2].as_i32();
-                        frame
-                            .value_registers
-                            .insert(*result_register_address, Value::Integer(added_result));
-                    }
-                    Instruction::Compare(
-                        register_address_1,
-                        register_address_2,
-                        result_register_address,
-                    ) => {
-                        let compare_result = frame.value_registers[register_address_1]
-                            == frame.value_registers[register_address_2];
-                        frame
-                            .value_registers
-                            .insert(*result_register_address, Value::Bool(compare_result));
-                    }
-                    Instruction::JumpIfTrue(instruction_address, register_address) => {
-                        if frame
-                            .value_registers
-                            .get(register_address)
-                            .unwrap()
-                            .as_bool()
-                        {
-                            pointer.next_address = *instruction_address;
-                            continue; // To skip the pointer increment in the end
-                        }
-                    }
-                    Instruction::ReadFile(output_register_address, value) => {
-                        let path_string = value.as_string();
-                        let path = PathBuf::from_str(&path_string).unwrap(); // This might be bad
-
-                        let file_string = std::fs::read_to_string(&path)
-                            .unwrap_or(format!("Unable to read file {}", path.display()));
-                        frame
-                            .value_registers
-                            .insert(*output_register_address, Value::Text(file_string));
-                    }
-                    Instruction::ReadAsset(output_register_address, asset_id) => {
-                        let text = self
-                            .program
-                            .loaded_assets
-                            .loaded_json
-                            .get(asset_id)
-                            .cloned()
-                            .unwrap_or_else(|| {
-                                format!("unable to find JSON asset with id {}", asset_id)
-                            });
-                        frame
-                            .value_registers
-                            .insert(*output_register_address, Value::Text(text));
-                    }
-                    Instruction::EvaluateFormula {
-                        operations,
-                        inputs,
-                        output,
-                    } => {
-                        let input_values = read_numeric_registers(
-                            &frame.value_registers,
-                            inputs,
-                            "EvaluateFormula",
-                        );
-
-                        let result = evaluate_formula(operations, &input_values)
-                            .expect("runtime error while evaluating formula");
-                        frame.value_registers.insert(*output, Value::Float(result));
-                    }
-                    Instruction::CreateMathFunction {
-                        name,
-                        parameter_count,
-                        operations,
-                        captured_inputs,
-                        output,
-                    } => {
-                        let captured_values = read_numeric_registers(
-                            &frame.value_registers,
-                            captured_inputs,
-                            "CreateMathFunction",
-                        );
-
-                        let function = MathFunction {
-                            name: name.clone(),
-                            parameter_count: *parameter_count,
-                            operations: operations.clone(),
-                            captured_values,
-                        };
-                        frame
-                            .value_registers
-                            .insert(*output, Value::MathFunction(function));
+                match step_result {
+                    Ok(StepControl::Advance) => {}
+                    Ok(StepControl::ContinueWithoutIncrement) => continue,
+                    Err(kind) => {
+                        runtime_failure = Some((frame.graph_id, instruction_address, kind));
+                        break 'frame_loop;
                     }
                 }
 
                 if let Some(artificial_delay) = self.settings.artificial_delay {
-                    match pointer.state {
+                    let wake_time = match pointer.state {
                         InstructionPointerState::Sleeping(instant) => {
-                            pointer.state =
-                                InstructionPointerState::Sleeping(instant + artificial_delay);
+                            instant.checked_add(artificial_delay)
                         }
-                        _ => {
-                            pointer.state = InstructionPointerState::Sleeping(
-                                std::time::Instant::now() + artificial_delay,
-                            );
-                        }
-                    }
+                        _ => std::time::Instant::now().checked_add(artificial_delay),
+                    };
+
+                    let Some(wake_time) = wake_time else {
+                        runtime_failure = Some((
+                            frame.graph_id,
+                            instruction_address,
+                            RuntimeErrorKind::InvalidInput(
+                                "Wait duration overflowed the system clock".to_string(),
+                            ),
+                        ));
+                        break 'frame_loop;
+                    };
+
+                    pointer.state = InstructionPointerState::Sleeping(wake_time);
                 }
 
                 execution_output.execute_units.push(ExecuteUnit {
                     graph_id: frame.graph_id,
-                    instruction_address: pointer.next_address,
+                    instruction_address,
                 });
                 pointer.next_address += 1;
             }
+        }
+
+        if let Some((graph_id, instruction_address, kind)) = runtime_failure {
+            self.halt_with_error(&mut execution_output, graph_id, instruction_address, kind);
+            return execution_output;
         }
 
         for action in execution_actions {
@@ -469,6 +346,246 @@ impl Executor {
 
         execution_output
     }
+}
+
+enum StepControl {
+    Advance,
+    ContinueWithoutIncrement,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn execute_instruction(
+    instruction: &Instruction,
+    program: &Program,
+    window_manager: &mut WindowManager,
+    frame_index: FrameIndex,
+    pointer_index: PointerIndex,
+    value_registers: &mut HashMap<i32, Value>,
+    pointer: &mut InstructionPointer,
+    has_ui: bool,
+    execution_output: &mut ExecutorOutput,
+    execution_actions: &mut Vec<ExecutionAction>,
+) -> Result<StepControl, RuntimeErrorKind> {
+    match instruction {
+        Instruction::SetConst(register_address, value) => {
+            value_registers.insert(*register_address, value.clone());
+        }
+        Instruction::Copy(from_register_address, to_register_address) => {
+            let copied = read_register(value_registers, from_register_address, "Copy")?.clone();
+            value_registers.insert(*to_register_address, copied);
+        }
+        Instruction::CreateList(list_element_register_addresses, to_register_address) => {
+            let mut elements = Vec::with_capacity(list_element_register_addresses.len());
+
+            for register_address in list_element_register_addresses {
+                let element =
+                    read_register(value_registers, register_address, "CreateList")?.clone();
+                elements.push(element);
+            }
+
+            value_registers.insert(*to_register_address, Value::List(elements));
+        }
+        Instruction::Jump(instruction_address) => {
+            pointer.next_address = *instruction_address;
+            return Ok(StepControl::ContinueWithoutIncrement);
+        }
+        Instruction::Print(register_address) => {
+            let text = read_register(value_registers, register_address, "Print")?.to_string();
+            println!("{}", text);
+
+            execution_output.outputs.push(text);
+        }
+        Instruction::Return => {
+            execution_actions.push(ExecutionAction::RemovePointer(frame_index, pointer_index));
+        }
+        Instruction::JumpIfFalse(instruction_address, register_address) => {
+            if !read_bool_register(value_registers, register_address, "JumpIfFalse")? {
+                pointer.next_address = *instruction_address;
+                return Ok(StepControl::ContinueWithoutIncrement);
+            }
+        }
+        Instruction::Wait(register_address) => {
+            let seconds = read_f32_register(value_registers, register_address, "Wait")?;
+            let duration = std::time::Duration::try_from_secs_f32(seconds).map_err(|_| {
+                RuntimeErrorKind::InvalidInput(format!(
+                    "Wait duration must be a valid non-negative duration, got {}",
+                    seconds
+                ))
+            })?;
+            let wake_time = std::time::Instant::now()
+                .checked_add(duration)
+                .ok_or_else(|| {
+                    RuntimeErrorKind::InvalidInput(format!(
+                        "Wait duration {} seconds is too large",
+                        seconds
+                    ))
+                })?;
+            pointer.state = InstructionPointerState::Sleeping(wake_time);
+        }
+        Instruction::CallGraph(node_graph_id) => {
+            if !program.compiled_graphs.contains_key(node_graph_id) {
+                return Err(RuntimeErrorKind::MissingAsset(format!(
+                    "Compiled graph '{}' was not found",
+                    node_graph_id
+                )));
+            }
+            execution_actions.push(ExecutionAction::AddFrame(*node_graph_id));
+        }
+        Instruction::ShowImage(register_address) => {
+            let image_asset_id =
+                read_asset_id_register(value_registers, register_address, "ShowImage")?;
+            if let Some(asset_id) = image_asset_id
+                && !program.loaded_assets.loaded_images.contains_key(&asset_id)
+            {
+                return Err(RuntimeErrorKind::MissingAsset(format!(
+                    "Image asset '{}' is not loaded",
+                    asset_id
+                )));
+            }
+            if !has_ui {
+                return Err(RuntimeErrorKind::Internal(
+                    "ShowImage requires a GUI context".to_string(),
+                ));
+            }
+
+            let window_name = window_manager.add_new_window("show image".to_string());
+            pointer.state = InstructionPointerState::ShowImage(window_name, image_asset_id);
+        }
+        Instruction::Fork(instruction_address) => {
+            execution_actions.push(ExecutionAction::AddPointer(
+                frame_index,
+                pointer_index,
+                *instruction_address,
+            ));
+        }
+        Instruction::Join => {
+            if pointer.active_children > 0 {
+                return Ok(StepControl::ContinueWithoutIncrement);
+            }
+        }
+        Instruction::ShowMathGraph(register_address) => {
+            let content = match read_register(value_registers, register_address, "ShowMathGraph")? {
+                Value::List(list) => {
+                    let mut points = Vec::with_capacity(list.len());
+                    for point_value in list {
+                        match point_value {
+                            Value::Point2d(x, y) => points.push([*x as f64, *y as f64]),
+                            other => {
+                                return Err(RuntimeErrorKind::InvalidInput(format!(
+                                    "ShowMathGraph list elements must be point2d, got '{}'",
+                                    other.type_string()
+                                )));
+                            }
+                        }
+                    }
+                    MathGraphContent::Points(points)
+                }
+                Value::MathFunction(function) => {
+                    if function.parameter_count != 1 {
+                        return Err(RuntimeErrorKind::InvalidInput(format!(
+                            "ShowMathGraph only supports single-variable functions, got '{}' with {} parameters",
+                            function.name, function.parameter_count
+                        )));
+                    }
+                    MathGraphContent::Function(function.clone())
+                }
+                other => {
+                    return Err(RuntimeErrorKind::TypeMismatch {
+                        expected: "list or math_function",
+                        actual: other.type_string(),
+                    });
+                }
+            };
+
+            if !has_ui {
+                return Err(RuntimeErrorKind::Internal(
+                    "ShowMathGraph requires a GUI context".to_string(),
+                ));
+            }
+
+            let window_name = window_manager.add_new_window("show math graph".to_string());
+            pointer.state = InstructionPointerState::ShowMathGraph(window_name, content);
+        }
+        Instruction::Add(register_address_1, register_address_2, result_register_address) => {
+            // @TODO, make this add work on multiple value types
+            let left = read_i32_register(value_registers, register_address_1, "Add")?;
+            let right = read_i32_register(value_registers, register_address_2, "Add")?;
+            let added_result = left.checked_add(right).ok_or_else(|| {
+                RuntimeErrorKind::Math("Integer overflow in addition".to_string())
+            })?;
+            value_registers.insert(*result_register_address, Value::Integer(added_result));
+        }
+        Instruction::Compare(register_address_1, register_address_2, result_register_address) => {
+            let left = read_register(value_registers, register_address_1, "Compare")?;
+            let right = read_register(value_registers, register_address_2, "Compare")?;
+            let compare_result = left == right;
+            value_registers.insert(*result_register_address, Value::Bool(compare_result));
+        }
+        Instruction::JumpIfTrue(instruction_address, register_address) => {
+            if read_bool_register(value_registers, register_address, "JumpIfTrue")? {
+                pointer.next_address = *instruction_address;
+                return Ok(StepControl::ContinueWithoutIncrement);
+            }
+        }
+        Instruction::ReadFile(output_register_address, value) => {
+            let path = value
+                .try_as_str()
+                .ok_or_else(|| RuntimeErrorKind::TypeMismatch {
+                    expected: "text",
+                    actual: value.type_string(),
+                })?;
+
+            let file_string = std::fs::read_to_string(path).map_err(|error| {
+                RuntimeErrorKind::FileIo(format!("Unable to read file '{}': {}", path, error))
+            })?;
+            value_registers.insert(*output_register_address, Value::Text(file_string));
+        }
+        Instruction::ReadAsset(output_register_address, asset_id) => {
+            let text = program
+                .loaded_assets
+                .loaded_json
+                .get(asset_id)
+                .cloned()
+                .ok_or_else(|| {
+                    RuntimeErrorKind::MissingAsset(format!(
+                        "Unable to find JSON asset with id {}",
+                        asset_id
+                    ))
+                })?;
+            value_registers.insert(*output_register_address, Value::Text(text));
+        }
+        Instruction::EvaluateFormula {
+            operations,
+            inputs,
+            output,
+        } => {
+            let input_values = read_numeric_registers(value_registers, inputs, "EvaluateFormula")?;
+
+            let result =
+                evaluate_formula(operations, &input_values).map_err(RuntimeErrorKind::Math)?;
+            value_registers.insert(*output, Value::Float(result));
+        }
+        Instruction::CreateMathFunction {
+            name,
+            parameter_count,
+            operations,
+            captured_inputs,
+            output,
+        } => {
+            let captured_values =
+                read_numeric_registers(value_registers, captured_inputs, "CreateMathFunction")?;
+
+            let function = MathFunction {
+                name: name.clone(),
+                parameter_count: *parameter_count,
+                operations: operations.clone(),
+                captured_values,
+            };
+            value_registers.insert(*output, Value::MathFunction(function));
+        }
+    }
+
+    Ok(StepControl::Advance)
 }
 
 pub struct GraphFrame {
@@ -522,25 +639,90 @@ enum MathGraphContent {
     Function(MathFunction),
 }
 
+fn read_register<'a>(
+    value_registers: &'a HashMap<i32, Value>,
+    register_address: &i32,
+    instruction_name: &str,
+) -> Result<&'a Value, RuntimeErrorKind> {
+    value_registers.get(register_address).ok_or_else(|| {
+        RuntimeErrorKind::Internal(format!(
+            "Missing register {} in {}",
+            register_address, instruction_name
+        ))
+    })
+}
+
+fn read_i32_register(
+    value_registers: &HashMap<i32, Value>,
+    register_address: &i32,
+    instruction_name: &str,
+) -> Result<i32, RuntimeErrorKind> {
+    let value = read_register(value_registers, register_address, instruction_name)?;
+    value
+        .try_as_i32()
+        .ok_or_else(|| RuntimeErrorKind::TypeMismatch {
+            expected: "integer",
+            actual: value.type_string(),
+        })
+}
+
+fn read_f32_register(
+    value_registers: &HashMap<i32, Value>,
+    register_address: &i32,
+    instruction_name: &str,
+) -> Result<f32, RuntimeErrorKind> {
+    let value = read_register(value_registers, register_address, instruction_name)?;
+    value
+        .try_as_f32()
+        .ok_or_else(|| RuntimeErrorKind::TypeMismatch {
+            expected: "float",
+            actual: value.type_string(),
+        })
+}
+
+fn read_bool_register(
+    value_registers: &HashMap<i32, Value>,
+    register_address: &i32,
+    instruction_name: &str,
+) -> Result<bool, RuntimeErrorKind> {
+    let value = read_register(value_registers, register_address, instruction_name)?;
+    value
+        .try_as_bool()
+        .ok_or_else(|| RuntimeErrorKind::TypeMismatch {
+            expected: "bool",
+            actual: value.type_string(),
+        })
+}
+
+fn read_asset_id_register(
+    value_registers: &HashMap<i32, Value>,
+    register_address: &i32,
+    instruction_name: &str,
+) -> Result<Option<AssetId>, RuntimeErrorKind> {
+    let value = read_register(value_registers, register_address, instruction_name)?;
+    value
+        .try_as_asset_id()
+        .ok_or_else(|| RuntimeErrorKind::TypeMismatch {
+            expected: "image",
+            actual: value.type_string(),
+        })
+}
+
 fn read_numeric_registers(
     value_registers: &HashMap<i32, Value>,
     register_addresses: &[i32],
     instruction_name: &str,
-) -> Vec<f32> {
+) -> Result<Vec<f32>, RuntimeErrorKind> {
     register_addresses
         .iter()
         .map(|register_address| {
-            match value_registers
-                .get(register_address)
-                .unwrap_or_else(|| panic!("missing input register in {}", instruction_name))
-            {
-                Value::Float(value) => *value,
-                Value::Integer(value) => *value as f32,
-                other => panic!(
-                    "unsupported value type '{}' in {}",
-                    other.type_string(),
-                    instruction_name
-                ),
+            match read_register(value_registers, register_address, instruction_name)? {
+                Value::Float(value) => Ok(*value),
+                Value::Integer(value) => Ok(*value as f32),
+                other => Err(RuntimeErrorKind::TypeMismatch {
+                    expected: "float or integer",
+                    actual: other.type_string(),
+                }),
             }
         })
         .collect()

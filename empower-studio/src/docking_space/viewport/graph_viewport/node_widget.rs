@@ -107,3 +107,52 @@ pub fn highlight(
         egui::StrokeKind::Inside,
     );
 }
+
+const ERROR_CALLOUT_FONT_SIZE: f32 = 26.0;
+const ERROR_CALLOUT_PADDING: egui::Vec2 = egui::vec2(18.0, 12.0);
+const ERROR_CALLOUT_GAP_ABOVE_NODE: f32 = 24.0;
+const ERROR_CALLOUT_MIN_WRAP_WIDTH: f32 = 420.0;
+const ERROR_CALLOUT_FILL: egui::Color32 = egui::Color32::from_rgb(125, 24, 24);
+const ERROR_CALLOUT_STROKE: egui::Color32 = egui::Color32::from_rgb(235, 70, 70);
+
+pub fn show_runtime_error_callout(
+    ui: &egui::Ui,
+    node_key: &NodeGraphKey,
+    node_graph: &NodeGraph,
+    layout: &NodeLayout,
+    message: &str,
+) {
+    let Some(node) = node_graph.nodes.get(node_key) else {
+        return;
+    };
+
+    let painter = ui.painter();
+    let max_text_width = layout.size.x.max(ERROR_CALLOUT_MIN_WRAP_WIDTH);
+    let galley = painter.layout(
+        format!("! {}", message),
+        egui::FontId::proportional(ERROR_CALLOUT_FONT_SIZE),
+        egui::Color32::WHITE,
+        max_text_width,
+    );
+
+    let box_size = galley.size() + ERROR_CALLOUT_PADDING * 2.0;
+    let center_x = node.position.x + layout.size.x / 2.0;
+    let bottom_y = node.position.y - ERROR_CALLOUT_GAP_ABOVE_NODE;
+    let callout_rect = egui::Rect::from_min_size(
+        egui::pos2(center_x - box_size.x / 2.0, bottom_y - box_size.y),
+        box_size,
+    );
+
+    painter.rect(
+        callout_rect,
+        8.0,
+        ERROR_CALLOUT_FILL,
+        egui::Stroke::new(3.0, ERROR_CALLOUT_STROKE),
+        egui::StrokeKind::Outside,
+    );
+    painter.galley(
+        callout_rect.min + ERROR_CALLOUT_PADDING,
+        galley,
+        egui::Color32::WHITE,
+    );
+}

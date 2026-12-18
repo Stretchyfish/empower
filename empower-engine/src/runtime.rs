@@ -1,17 +1,17 @@
 use crate::{
     compiler::Program,
-    executor::{Executor, ExecutorSettings},
+    executor::{Executor, ExecutorSettings, RuntimeError},
 };
 
 pub fn run_cli(program: Program) {
     let mut executor = Executor::new(program, ExecutorSettings::new());
 
-    if !executor.is_running() {
-        return;
-    }
-
-    loop {
-        executor.run(None);
+    while executor.is_running() {
+        let output = executor.run(None);
+        if let Some(error) = output.error {
+            eprintln!("Runtime error: {}", error);
+            break;
+        }
     }
 }
 
@@ -44,6 +44,7 @@ pub fn run_gui(program: Program) {
 
 pub struct EmpowerVisualizer {
     executor: Executor,
+    runtime_error: Option<RuntimeError>,
 }
 
 impl EmpowerVisualizer {
@@ -52,17 +53,42 @@ impl EmpowerVisualizer {
 
         Self {
             executor: Executor::new(program, settings),
+            runtime_error: None,
         }
     }
 }
 
+fn show_runtime_error_panel(ui: &mut egui::Ui, error: &RuntimeError) {
+    egui::CentralPanel::default().show_inside(ui, |ui| {
+        ui.vertical_centered(|ui| {
+            ui.add_space(40.0);
+            ui.heading(
+                egui::RichText::new("Runtime Error").color(egui::Color32::from_rgb(230, 60, 60)),
+            );
+            ui.add_space(12.0);
+            ui.label(egui::RichText::new(&error.message).size(16.0));
+        });
+    });
+}
+
 impl eframe::App for EmpowerVisualizer {
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        if let Some(error) = &self.runtime_error {
+            show_runtime_error_panel(ui, error);
+            return;
+        }
+
         if !self.executor.is_running() {
             // Implement termination behavior here
             return;
         }
 
-        self.executor.run(Some(ui));
+        let output = self.executor.run(Some(ui));
+        if let Some(error) = output.error {
+            eprintln!("Runtime error: {}", error);
+            show_runtime_error_panel(ui, &error);
+            self.runtime_error = Some(error);
+            ui.ctx().request_repaint();
+        }
     }
 }

@@ -1,4 +1,4 @@
-use crate::{assets::AssetId, compiler::InstructionAddress};
+use crate::{assets::AssetId, compiler::InstructionAddress, executor::RuntimeError};
 
 #[derive(Clone)]
 pub struct ExecuteUnit {
@@ -10,6 +10,7 @@ pub struct ExecuteUnit {
 pub struct ExecutorOutput {
     pub execute_units: Vec<ExecuteUnit>,
     pub outputs: Vec<String>,
+    pub error: Option<RuntimeError>,
 }
 
 impl ExecutorOutput {
@@ -17,6 +18,7 @@ impl ExecutorOutput {
         Self {
             execute_units: Vec::new(),
             outputs: Vec::new(),
+            error: None,
         }
     }
 }
