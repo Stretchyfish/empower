@@ -1,6 +1,11 @@
-use crate::{studio_context::StudioContext, user_inputs::UserInputs};
+use crate::{
+    studio_context::{StudioContext, TerminalEntry},
+    user_inputs::UserInputs,
+};
 
 use serde::{Deserialize, Serialize};
+
+const TERMINAL_ERROR_COLOR: egui::Color32 = egui::Color32::from_rgb(235, 85, 85);
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct TerminalViewport {
@@ -8,7 +13,7 @@ pub struct TerminalViewport {
     index_after_last_observed_output_value: Option<usize>,
 
     #[serde(skip)]
-    entries: Vec<String>,
+    entries: Vec<TerminalEntry>,
 }
 
 impl TerminalViewport {
@@ -44,8 +49,15 @@ pub fn show(
         .auto_shrink(false)
         .stick_to_bottom(true)
         .show(ui, |ui| {
-            for text in &terminal_viewport.entries {
-                ui.label(text);
+            for entry in &terminal_viewport.entries {
+                match entry {
+                    TerminalEntry::Output(text) => {
+                        ui.label(text);
+                    }
+                    TerminalEntry::Error(text) => {
+                        ui.label(egui::RichText::new(text).color(TERMINAL_ERROR_COLOR));
+                    }
+                }
             }
         });
 

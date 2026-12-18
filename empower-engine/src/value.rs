@@ -63,6 +63,41 @@ impl Value {
         }
     }
 
+    pub fn try_as_i32(&self) -> Option<i32> {
+        match self {
+            Value::Integer(int) => Some(*int),
+            _ => None,
+        }
+    }
+
+    pub fn try_as_f32(&self) -> Option<f32> {
+        match self {
+            Value::Float(float) => Some(*float),
+            _ => None,
+        }
+    }
+
+    pub fn try_as_bool(&self) -> Option<bool> {
+        match self {
+            Value::Bool(boolean) => Some(*boolean),
+            _ => None,
+        }
+    }
+
+    pub fn try_as_asset_id(&self) -> Option<Option<AssetId>> {
+        match self {
+            Value::Image(asset_id) => Some(*asset_id),
+            _ => None,
+        }
+    }
+
+    pub fn try_as_str(&self) -> Option<&str> {
+        match self {
+            Value::Text(text) => Some(text.as_str()),
+            _ => None,
+        }
+    }
+
     pub fn as_i32(&self) -> i32 {
         match self {
             Value::Integer(int) => *int,
