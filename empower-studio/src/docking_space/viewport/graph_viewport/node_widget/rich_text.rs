@@ -46,6 +46,7 @@ pub fn show_rich_text_edit(
     let mut text_edit = egui::TextEdit::singleline(value)
         .id(edit_id)
         .horizontal_align(egui::Align::Center)
+        .vertical_align(egui::Align::Center)
         .font(egui::FontId::proportional(FONT_SIZE))
         .layouter(&mut layouter);
 
