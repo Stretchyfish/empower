@@ -73,3 +73,113 @@ impl NodeKind for VisualizeNode {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn visualize_compile_dispatches_supported_types_and_rejects_invalid_inputs() {
+        let assets = Assets::new("test");
+        let project_state = ProjectState::Temporary;
+
+        let image_plan = VisualizeNode
+            .compile(
+                &[CompiledInput {
+                    register: 3,
+                    value_type: Some(ValueType::single(BaseType::Image)),
+                    is_connected: true,
+                }],
+                &[],
+                &assets,
+                &project_state,
+            )
+            .unwrap();
+        assert!(matches!(
+            image_plan.steps.as_slice(),
+            [CompilePlanStep::Emit(Instruction::ShowImage(3))]
+        ));
+
+        let function_plan = VisualizeNode
+            .compile(
+                &[CompiledInput {
+                    register: 4,
+                    value_type: Some(ValueType::single(BaseType::MathFunction)),
+                    is_connected: true,
+                }],
+                &[],
+                &assets,
+                &project_state,
+            )
+            .unwrap();
+        assert!(matches!(
+            function_plan.steps.as_slice(),
+            [CompilePlanStep::Emit(Instruction::ShowMathGraph(4))]
+        ));
+
+        let point_list_plan = VisualizeNode
+            .compile(
+                &[CompiledInput {
+                    register: 5,
+                    value_type: Some(ValueType::list(BaseType::Point2d)),
+                    is_connected: true,
+                }],
+                &[],
+                &assets,
+                &project_state,
+            )
+            .unwrap();
+        assert!(matches!(
+            point_list_plan.steps.as_slice(),
+            [CompilePlanStep::Emit(Instruction::ShowMathGraph(5))]
+        ));
+
+        assert!(
+            VisualizeNode
+                .compile(&[], &[], &assets, &project_state)
+                .is_err()
+        );
+        assert!(
+            VisualizeNode
+                .compile(
+                    &[CompiledInput {
+                        register: 0,
+                        value_type: Some(ValueType::single(BaseType::Image)),
+                        is_connected: false,
+                    }],
+                    &[],
+                    &assets,
+                    &project_state,
+                )
+                .is_err()
+        );
+        assert!(
+            VisualizeNode
+                .compile(
+                    &[CompiledInput {
+                        register: 0,
+                        value_type: None,
+                        is_connected: true,
+                    }],
+                    &[],
+                    &assets,
+                    &project_state,
+                )
+                .is_err()
+        );
+        assert!(
+            VisualizeNode
+                .compile(
+                    &[CompiledInput {
+                        register: 0,
+                        value_type: Some(ValueType::list(BaseType::Float)),
+                        is_connected: true,
+                    }],
+                    &[],
+                    &assets,
+                    &project_state,
+                )
+                .is_err()
+        );
+    }
+}

@@ -382,6 +382,62 @@ fn test_list_feeds_visualize_compile() {
 }
 
 #[test]
+fn test_unconnected_port_without_value_fails_compile_cleanly() {
+    let mut project = empower_engine::project::Project::new();
+
+    {
+        let graph = project
+            .assets
+            .get_node_graph_mut(&project.entry_graph)
+            .unwrap();
+        let start = graph.get_node_handle(graph.start_node_key);
+        let print = graph.add_node(PrintNode, None);
+
+        graph
+            .add_connection(&start.output_port_keys[0], &print.input_port_keys[0])
+            .unwrap();
+        graph
+            .ports
+            .get_mut(&print.input_port_keys[1])
+            .unwrap()
+            .value = None;
+    }
+
+    let error = compile(&mut project, &CompileSettings::new())
+        .err()
+        .expect("unconnected port with None value should fail compilation cleanly");
+    assert!(error.contains("no valid value"));
+}
+
+#[test]
+fn test_incompatible_forced_connection_fails_compile() {
+    let mut project = empower_engine::project::Project::new();
+
+    {
+        let graph = project
+            .assets
+            .get_node_graph_mut(&project.entry_graph)
+            .unwrap();
+        let start = graph.get_node_handle(graph.start_node_key);
+        let list = graph.add_node(ListNode::new(), None);
+        let visualize = graph.add_node(VisualizeNode, None);
+
+        graph
+            .add_connection(&start.output_port_keys[0], &visualize.input_port_keys[0])
+            .unwrap();
+        // Force a stale incompatible connection directly (e.g. from a hand-edited graph).
+        graph
+            .connections_in
+            .insert(visualize.input_port_keys[1], list.output_port_keys[0]);
+    }
+
+    let error = compile(&mut project, &CompileSettings::new())
+        .err()
+        .expect("incompatible connection should fail compilation");
+    assert!(error.contains("Incompatible connection"));
+}
+
+#[test]
 fn test_read_file_as_asset_compile() {
     let mut project = empower_engine::project::Project::new();
 

@@ -226,6 +226,73 @@ fn custom_port_default_values_are_preserved() {
 }
 
 #[test]
+fn port_type_resolution_handles_duplicates_and_ambiguity() {
+    use empower_engine::node_graph::Port;
+    use empower_engine::node_graph::port::PortDefinition;
+
+    let duplicated_image_output = Port::new(
+        1,
+        1,
+        PortDefinition::new_output_data_port(
+            "image".to_string(),
+            vec![
+                ValueType::single(BaseType::Image),
+                ValueType::single(BaseType::Image),
+            ],
+        ),
+    );
+    let ambiguous_output = Port::new(
+        2,
+        1,
+        PortDefinition::new_output_data_port(
+            "ambiguous".to_string(),
+            vec![
+                ValueType::single(BaseType::Image),
+                ValueType::single(BaseType::MathFunction),
+            ],
+        ),
+    );
+    let visualize_input = Port::new(
+        3,
+        2,
+        PortDefinition::new_input_data_port(
+            "value".to_string(),
+            vec![
+                ValueType::single(BaseType::Image),
+                ValueType::single(BaseType::MathFunction),
+                ValueType::list(BaseType::Point2d),
+            ],
+        ),
+    );
+    let image_only_input = Port::new(
+        4,
+        3,
+        PortDefinition::new_input_data_port(
+            "image".to_string(),
+            vec![ValueType::single(BaseType::Image)],
+        ),
+    );
+
+    assert_eq!(
+        duplicated_image_output.single_compatible_type(),
+        Some(ValueType::single(BaseType::Image))
+    );
+    assert_eq!(ambiguous_output.single_compatible_type(), None);
+    assert_eq!(
+        duplicated_image_output.resolved_connection_type(&visualize_input),
+        Some(ValueType::single(BaseType::Image))
+    );
+    assert_eq!(
+        ambiguous_output.resolved_connection_type(&visualize_input),
+        None
+    );
+    assert_eq!(
+        ambiguous_output.resolved_connection_type(&image_only_input),
+        Some(ValueType::single(BaseType::Image))
+    );
+}
+
+#[test]
 fn refreshing_loop_node_updates_its_ports() {
     let mut project = empower_engine::project::Project::new();
     let graph = project

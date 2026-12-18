@@ -6,7 +6,10 @@ use empower_engine::value::{BaseType, ContainerKind, Value, ValueType};
 
 use super::GraphViewportAction;
 
-use super::super::{EXECUTION_PORT_COLOR, NEUTRAL_PORT_COLOR, dim_color, get_value_type_color};
+use super::super::{
+    EXECUTION_PORT_COLOR, NEUTRAL_PORT_COLOR, PortHighlight, classify_port_highlight, dim_color,
+    get_value_type_color,
+};
 
 use super::PORT_SIZE;
 use super::layout::{
@@ -14,32 +17,9 @@ use super::layout::{
     PORT_FONT_SIZE as PORT_TEXT_FONT_SIZE, PORT_LABEL_PADDING as PORT_AND_TEXT_HORIZONTAL_BUFFER,
 };
 
-const PORT_RADIUS: f32 = 25.0;
-const COMPATIBLE_PORT_RADIUS: f32 = 27.0;
+const PORT_RADIUS: f32 = PORT_SIZE.x / 2.0;
+const COMPATIBLE_PORT_RADIUS: f32 = PORT_RADIUS + 2.0;
 const PORT_INNER_FILL: egui::Color32 = egui::Color32::from_rgb(26, 29, 36);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PortHighlight {
-    Normal,
-    Source,
-    Compatible,
-    Incompatible,
-}
-
-fn classify_port_highlight(port: &Port, active_drag_port: Option<&Port>) -> PortHighlight {
-    match active_drag_port {
-        None => PortHighlight::Normal,
-        Some(source) if source.key == port.key => PortHighlight::Source,
-        Some(source)
-            if source.direction != port.direction
-                && source.node_key != port.node_key
-                && source.compatible_with(port) =>
-        {
-            PortHighlight::Compatible
-        }
-        Some(_) => PortHighlight::Incompatible,
-    }
-}
 
 fn apply_dim(color: egui::Color32, highlight: PortHighlight) -> egui::Color32 {
     if highlight == PortHighlight::Incompatible {
@@ -82,12 +62,12 @@ fn paint_port(
 
     match port.kind {
         PortKind::Execution => {
-            let exec_color = apply_dim(EXECUTION_PORT_COLOR, highlight);
-            painter.circle(position, radius, exec_color, egui::Stroke::NONE);
+            let execution_color = apply_dim(EXECUTION_PORT_COLOR, highlight);
+            painter.circle(position, radius, execution_color, egui::Stroke::NONE);
         }
         PortKind::Data => {
-            if let Some(resolved_type) = connected_value_type
-                .or_else(|| (port.compatible_types.len() == 1).then(|| port.compatible_types[0]))
+            if let Some(resolved_type) =
+                connected_value_type.or_else(|| port.single_compatible_type())
             {
                 let fill = apply_dim(get_value_type_color(resolved_type), highlight);
                 painter.circle(position, radius, fill, egui::Stroke::NONE);
@@ -143,9 +123,12 @@ pub fn show(
         });
     }
 
+    let resolved_display_type = connected_value_type.or_else(|| port.single_compatible_type());
+
     let type_text = if !*developer_mode {
-        // @TODO, take a second look at this, should only ever fail when its exec port
-        if let Some(value) = port.value.as_ref() {
+        if let Some(value_type) = resolved_display_type {
+            value_type.type_string()
+        } else if let Some(value) = port.value.as_ref() {
             value.type_string()
         } else if let Some(first_type) = port.compatible_types.first() {
             first_type.type_string()
@@ -183,12 +166,18 @@ pub fn show(
     );
 
     if *developer_mode {
+        let is_hollow_data_port = port.kind == PortKind::Data && resolved_display_type.is_none();
+        let key_text_color = if is_hollow_data_port || highlight == PortHighlight::Incompatible {
+            egui::Color32::WHITE
+        } else {
+            egui::Color32::BLACK
+        };
         ui.painter().text(
             port_position,
             egui::Align2::CENTER_CENTER,
             port_key.to_string(),
             egui::FontId::proportional(25.0),
-            egui::Color32::BLACK,
+            key_text_color,
         );
     }
 
@@ -357,6 +346,7 @@ impl EditablePortValue {
             Some(actual_value) => match actual_value {
                 Value::Integer(int) => EditablePortValue::TextBox(int.to_string()),
                 Value::Float(int) => EditablePortValue::TextBox(int.to_string()),
+                Value::Text(text) => EditablePortValue::TextBox(text.clone()),
                 Value::Bool(boolean) => EditablePortValue::CheckBox(*boolean),
                 Value::Point2d(float1, float2) => {
                     EditablePortValue::TwoBox(float1.to_string(), float2.to_string())
@@ -434,6 +424,23 @@ mod tests {
         match EditablePortValue::from(&wait_port) {
             EditablePortValue::TextBox(text) => assert_eq!(text, "1.5"),
             _ => panic!("expected TextBox for float port"),
+        }
+
+        let mut text_port = Port::new(
+            2,
+            1,
+            PortDefinition::new_input_data_port(
+                "value".to_string(),
+                vec![
+                    ValueType::single(BaseType::Integer),
+                    ValueType::single(BaseType::Text),
+                ],
+            ),
+        );
+        text_port.value = Some(Value::Text("hello".to_string()));
+        match EditablePortValue::from(&text_port) {
+            EditablePortValue::TextBox(text) => assert_eq!(text, "hello"),
+            _ => panic!("expected TextBox for port holding Value::Text"),
         }
 
         let print_types = [
@@ -516,7 +523,7 @@ mod tests {
                 vec![ValueType::single(BaseType::Image)],
             ),
         );
-        let int_list_output = Port::new(
+        let integer_list_output = Port::new(
             6,
             50,
             PortDefinition::new_output_data_port(
@@ -550,7 +557,7 @@ mod tests {
             PortHighlight::Incompatible
         );
         assert_eq!(
-            classify_port_highlight(&visualize_input, Some(&int_list_output)),
+            classify_port_highlight(&visualize_input, Some(&integer_list_output)),
             PortHighlight::Incompatible
         );
     }

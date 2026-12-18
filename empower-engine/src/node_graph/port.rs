@@ -70,6 +70,33 @@ impl Port {
             && output_value_matches
     }
 
+    pub fn single_compatible_type(&self) -> Option<ValueType> {
+        let first = *self.compatible_types.first()?;
+        self.compatible_types
+            .iter()
+            .all(|value_type| *value_type == first)
+            .then_some(first)
+    }
+
+    pub fn resolved_connection_type(&self, other: &Port) -> Option<ValueType> {
+        if self.kind != PortKind::Data || other.kind != PortKind::Data {
+            return None;
+        }
+
+        let mut resolved: Option<ValueType> = None;
+        for value_type in &self.compatible_types {
+            if !other.compatible_types.contains(value_type) {
+                continue;
+            }
+            match resolved {
+                None => resolved = Some(*value_type),
+                Some(existing) if existing == *value_type => {}
+                Some(_) => return None,
+            }
+        }
+        resolved
+    }
+
     pub fn compatible_with(&self, port: &Port) -> bool {
         match (self.kind, port.kind) {
             (PortKind::Execution, PortKind::Execution) => true,

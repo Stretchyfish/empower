@@ -443,24 +443,24 @@ fn allocate_input_port_registers(
         }
 
         if !node_graph.connections_in.contains_key(&port.key) {
-            // @TODO, need to add a warning here to stop compilation, since it might be the case that a port has no defined value yet
+            let default_value = port.value.as_ref().ok_or_else(|| {
+                format!(
+                    "Unconnected input port '{}' ({}) on node {} has no valid value",
+                    port.name, port.key, node_key
+                )
+            })?;
 
             let register = ctx.register_size;
             ctx.add_instruction(
                 node_key,
-                Instruction::SetConst(register, port.value.as_ref().unwrap().clone()),
+                Instruction::SetConst(register, default_value.clone()),
             );
 
             ctx.allocated_ports.insert(port.key, register);
 
-            let value_type = if port.compatible_types.len() == 1 {
-                Some(port.compatible_types[0])
-            } else {
-                None
-            };
             compiled_inputs.push(CompiledInput {
                 register,
-                value_type,
+                value_type: port.single_compatible_type(),
                 is_connected: false,
             });
 
@@ -472,25 +472,14 @@ fn allocate_input_port_registers(
         let connected_output_port_key = node_graph.connections_in.get(&port.key).unwrap();
         let connected_output_port = node_graph.ports.get(connected_output_port_key).unwrap();
 
-        let matching_types: Vec<ValueType> = connected_output_port
-            .compatible_types
-            .iter()
-            .copied()
-            .filter(|output_type| port.compatible_types.contains(output_type))
-            .collect();
-
-        if matching_types.is_empty() {
+        if !connected_output_port.compatible_with(port) {
             return Err(format!(
                 "Incompatible connection into port '{}' ({}) on node {}",
                 port.name, port.key, node_key
             ));
         }
 
-        let value_type = if matching_types.len() == 1 {
-            Some(matching_types[0])
-        } else {
-            None
-        };
+        let value_type = connected_output_port.resolved_connection_type(port);
 
         let already_allocate_register_address =
             ctx.allocated_ports.get(connected_output_port_key).unwrap();

@@ -306,6 +306,20 @@ mod tests {
         let empty_list = Value::List(Vec::new());
         assert!(empty_list.matches_type(point_list_type));
         assert!(empty_list.matches_type(integer_list_type));
+
+        let mixed_list = Value::List(vec![Value::Point2d(1.0, 2.0), Value::Integer(3)]);
+        assert!(!mixed_list.matches_type(point_list_type));
+        let nested_list = Value::List(vec![Value::List(Vec::new())]);
+        assert!(!nested_list.matches_type(point_list_type));
+
+        assert_eq!(
+            Value::from_type_string("text"),
+            Some(Value::Text(String::new()))
+        );
+        assert_eq!(
+            Value::from_type_string("list"),
+            Some(Value::List(Vec::new()))
+        );
     }
 
     #[test]

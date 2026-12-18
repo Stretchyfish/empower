@@ -947,6 +947,32 @@ fn show_graph_viewport_debug_info(graph_viewport: &mut GraphViewport, ui: &mut e
 pub(super) const EXECUTION_PORT_COLOR: egui::Color32 = egui::Color32::from_rgb(248, 250, 252);
 pub(super) const NEUTRAL_PORT_COLOR: egui::Color32 = egui::Color32::from_rgb(148, 163, 184);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PortHighlight {
+    Normal,
+    Source,
+    Compatible,
+    Incompatible,
+}
+
+pub(super) fn classify_port_highlight(
+    port: &Port,
+    active_drag_port: Option<&Port>,
+) -> PortHighlight {
+    match active_drag_port {
+        None => PortHighlight::Normal,
+        Some(source) if source.key == port.key => PortHighlight::Source,
+        Some(source)
+            if source.direction != port.direction
+                && source.node_key != port.node_key
+                && source.compatible_with(port) =>
+        {
+            PortHighlight::Compatible
+        }
+        Some(_) => PortHighlight::Incompatible,
+    }
+}
+
 pub(super) fn dim_color(color: egui::Color32) -> egui::Color32 {
     const DIM_TARGET: [f32; 3] = [26.0, 26.0, 26.0];
     const KEEP_FACTOR: f32 = 0.25;
@@ -960,7 +986,7 @@ pub(super) fn dim_color(color: egui::Color32) -> egui::Color32 {
     )
 }
 
-pub(super) fn get_base_type_color(base_type: BaseType) -> egui::Color32 {
+fn get_base_type_color(base_type: BaseType) -> egui::Color32 {
     match base_type {
         BaseType::Bool => egui::Color32::from_rgb(248, 113, 113),
         BaseType::Integer => egui::Color32::from_rgb(45, 212, 191),
@@ -979,13 +1005,10 @@ pub(super) fn get_value_type_color(value_type: ValueType) -> egui::Color32 {
 fn get_port_color(port: &Port) -> egui::Color32 {
     match port.kind {
         PortKind::Execution => EXECUTION_PORT_COLOR,
-        PortKind::Data => {
-            if port.compatible_types.len() == 1 {
-                get_value_type_color(port.compatible_types[0])
-            } else {
-                NEUTRAL_PORT_COLOR
-            }
-        }
+        PortKind::Data => port
+            .single_compatible_type()
+            .map(get_value_type_color)
+            .unwrap_or(NEUTRAL_PORT_COLOR),
     }
 }
 
@@ -1019,6 +1042,17 @@ mod tests {
         assert_eq!(
             snap_position_to_grid(egui::pos2(80.0, -120.0)),
             egui::pos2(80.0, -120.0)
+        );
+    }
+
+    #[test]
+    fn dim_color_produces_opaque_blended_color() {
+        let dimmed = dim_color(EXECUTION_PORT_COLOR);
+        assert_eq!(dimmed.a(), 255);
+        assert!(dimmed.r() < EXECUTION_PORT_COLOR.r());
+        assert_eq!(
+            dim_color(egui::Color32::from_rgb(26, 26, 26)),
+            egui::Color32::from_rgb(26, 26, 26)
         );
     }
 }
