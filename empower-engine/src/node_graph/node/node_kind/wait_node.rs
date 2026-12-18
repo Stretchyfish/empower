@@ -1,7 +1,7 @@
 use super::NodeKind;
 use crate::{
     assets::Assets,
-    compiler::{CompilePlan, CompilePlanStep, Instruction, RegisterAddress},
+    compiler::{CompilePlan, CompilePlanStep, CompiledInput, Instruction, RegisterAddress},
     node_graph::port::PortDefinition,
     project::ProjectState,
     value::{BaseType, Value, ValueType},
@@ -31,14 +31,14 @@ impl NodeKind for WaitNode {
     }
     fn compile(
         &self,
-        input: &[RegisterAddress],
+        inputs: &[CompiledInput],
         _: &[RegisterAddress],
         _: &Assets,
         _: &ProjectState,
     ) -> Result<CompilePlan, String> {
         Ok(CompilePlan {
             steps: vec![
-                CompilePlanStep::Emit(Instruction::Wait(input[0])),
+                CompilePlanStep::Emit(Instruction::Wait(inputs[0].register)),
                 CompilePlanStep::CompileFromOutput(0),
             ],
         })

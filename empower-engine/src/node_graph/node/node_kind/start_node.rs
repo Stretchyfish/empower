@@ -1,7 +1,7 @@
 use super::NodeKind;
 use crate::{
     assets::Assets,
-    compiler::{CompilePlan, CompilePlanStep, RegisterAddress},
+    compiler::{CompilePlan, CompilePlanStep, CompiledInput, RegisterAddress},
     node_graph::port::PortDefinition,
     project::ProjectState,
 };
@@ -23,7 +23,7 @@ impl NodeKind for StartNode {
     }
     fn compile(
         &self,
-        _: &[RegisterAddress],
+        _: &[CompiledInput],
         _: &[RegisterAddress],
         _: &Assets,
         _: &ProjectState,

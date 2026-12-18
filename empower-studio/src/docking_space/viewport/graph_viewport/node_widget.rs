@@ -3,7 +3,7 @@ use std::collections::{HashMap, VecDeque};
 use crate::docking_space::viewport::graph_viewport::area_select::AreaSelect;
 use empower_engine::{
     assets::{AssetId, AssetMeta},
-    node_graph::{NodeGraph, NodeGraphKey},
+    node_graph::{NodeGraph, NodeGraphKey, Port},
 };
 
 use super::GraphViewportAction;
@@ -31,6 +31,7 @@ pub fn show(
     asset_meta: &HashMap<AssetId, AssetMeta>,
     developer_mode: &bool,
     layout: &NodeLayout,
+    active_drag_port: Option<&Port>,
 ) {
     let node = node_graph.nodes.get_mut(node_key).unwrap();
 
@@ -47,17 +48,29 @@ pub fn show(
         developer_mode,
     );
 
-    for (input_port_index, input_port_key) in node.input_port_keys.iter().enumerate() {
-        let port_has_connection = node_graph.connections_in.contains_key(input_port_key);
+    let node_position = node.position;
+    let input_port_keys = node.input_port_keys.clone();
+    let output_port_keys = node.output_port_keys.clone();
+
+    for (input_port_index, input_port_key) in input_port_keys.iter().enumerate() {
+        let connected_output_port = node_graph
+            .connections_in
+            .get(input_port_key)
+            .and_then(|from_port_key| node_graph.ports.get(from_port_key));
+        let port_has_connection = connected_output_port.is_some();
+        let connected_value_type =
+            connected_output_port.and_then(|from_port| from_port.compatible_types.first().copied());
 
         let input_port = node_graph.ports.get(input_port_key).unwrap();
         node_widget_ports::show(
             ui,
-            &node.position,
+            &node_position,
             input_port_key,
             input_port,
             input_port_index,
             &port_has_connection,
+            connected_value_type,
+            active_drag_port,
             &String::from(graph_viewport_title),
             graph_viewport_actions,
             layout,
@@ -67,15 +80,17 @@ pub fn show(
         );
     }
 
-    for (output_port_index, output_port_key) in node.output_port_keys.iter().enumerate() {
+    for (output_port_index, output_port_key) in output_port_keys.iter().enumerate() {
         let output_port = node_graph.ports.get(output_port_key).unwrap();
         node_widget_ports::show(
             ui,
-            &node.position,
+            &node_position,
             output_port_key,
             output_port,
             output_port_index,
             &false,
+            None,
+            active_drag_port,
             &String::from(graph_viewport_title),
             graph_viewport_actions,
             layout,

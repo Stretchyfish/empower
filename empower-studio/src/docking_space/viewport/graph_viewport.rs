@@ -15,7 +15,7 @@ use empower_engine::{
         },
         port::{PortDirection, PortKind},
     },
-    value::{BaseType, ContainerKind, Value, ValueType},
+    value::{BaseType, ValueType},
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -309,6 +309,10 @@ impl GraphViewport {
                 }
 
                 let node_keys: Vec<NodeGraphKey> = node_graph.nodes.keys().cloned().collect();
+                let active_drag_port = self
+                    .selected_port
+                    .and_then(|port_key| node_graph.ports.get(&port_key).cloned());
+
                 for node_key in node_keys {
                     if self.selected_nodes.contains(&node_key) {
                         node_widget::highlight(
@@ -350,6 +354,7 @@ impl GraphViewport {
                         asset_meta,
                         developer_mode,
                         &layouts[&node_key],
+                        active_drag_port.as_ref(),
                     );
                 }
 
@@ -577,30 +582,28 @@ impl GraphViewport {
         let expected_inputs = node.kind.input_port_definitions();
         let expected_outputs = node.kind.output_port_definitions();
 
-        let inputs_match = node.input_port_keys.len() == expected_inputs.len()
-            && node
-                .input_port_keys
-                .iter()
-                .zip(&expected_inputs)
-                .all(|(port_key, definition)| {
-                    graph
-                        .ports
-                        .get(port_key)
-                        .unwrap()
-                        .matches_definition(definition)
-                });
-        let outputs_match = node.output_port_keys.len() == expected_outputs.len()
-            && node
-                .output_port_keys
-                .iter()
-                .zip(&expected_outputs)
-                .all(|(port_key, definition)| {
-                    graph
-                        .ports
-                        .get(port_key)
-                        .unwrap()
-                        .matches_definition(definition)
-                });
+        let inputs_match =
+            node.input_port_keys.len() == expected_inputs.len()
+                && node.input_port_keys.iter().zip(&expected_inputs).all(
+                    |(port_key, definition)| {
+                        graph
+                            .ports
+                            .get(port_key)
+                            .unwrap()
+                            .matches_definition(definition)
+                    },
+                );
+        let outputs_match =
+            node.output_port_keys.len() == expected_outputs.len()
+                && node.output_port_keys.iter().zip(&expected_outputs).all(
+                    |(port_key, definition)| {
+                        graph
+                            .ports
+                            .get(port_key)
+                            .unwrap()
+                            .matches_definition(definition)
+                    },
+                );
 
         if !inputs_match || !outputs_match {
             let mut old_port_keys = node.input_port_keys.clone();
@@ -909,41 +912,35 @@ fn show_graph_viewport_debug_info(graph_viewport: &mut GraphViewport, ui: &mut e
     );
 }
 
-fn get_port_color(port: &Port) -> egui::Color32 // @TODO, move this into its own file
-{
-    match port.kind {
-        PortKind::Execution => egui::Color32::WHITE,
-        PortKind::Data => {
-            if let Some(value) = port.value.as_ref() {
-                match value {
-                    Value::Integer(_) => egui::Color32::YELLOW,
-                    Value::Float(_) => egui::Color32::BLUE,
-                    Value::Bool(_) => egui::Color32::PURPLE,
-                    Value::Image(_) => egui::Color32::GREEN,
-                    Value::Point2d(_, _) => egui::Color32::ORANGE,
-                    Value::List(_) => egui::Color32::PURPLE,
-                    Value::Text(_) => egui::Color32::YELLOW,
-                    Value::MathFunction(_) => egui::Color32::CYAN,
-                }
-            } else {
-                get_value_type_color(port.compatible_types[0])
-            }
-        }
+pub(super) const EXECUTION_PORT_COLOR: egui::Color32 = egui::Color32::from_rgb(248, 250, 252);
+pub(super) const NEUTRAL_PORT_COLOR: egui::Color32 = egui::Color32::from_rgb(148, 163, 184);
+
+pub(super) fn get_base_type_color(base_type: BaseType) -> egui::Color32 {
+    match base_type {
+        BaseType::Bool => egui::Color32::from_rgb(248, 113, 113),
+        BaseType::Integer => egui::Color32::from_rgb(45, 212, 191),
+        BaseType::Float => egui::Color32::from_rgb(96, 165, 250),
+        BaseType::Text => egui::Color32::from_rgb(244, 114, 182),
+        BaseType::Image => egui::Color32::from_rgb(52, 211, 153),
+        BaseType::Point2d => egui::Color32::from_rgb(251, 146, 60),
+        BaseType::MathFunction => egui::Color32::from_rgb(167, 139, 250),
     }
 }
 
-fn get_value_type_color(value_type: ValueType) -> egui::Color32 {
-    match value_type.container {
-        ContainerKind::List => egui::Color32::PURPLE,
-        ContainerKind::Single => match value_type.base {
-            BaseType::Integer => egui::Color32::YELLOW,
-            BaseType::Float => egui::Color32::BLUE,
-            BaseType::Bool => egui::Color32::PURPLE,
-            BaseType::Image => egui::Color32::GREEN,
-            BaseType::Point2d => egui::Color32::ORANGE,
-            BaseType::Text => egui::Color32::YELLOW,
-            BaseType::MathFunction => egui::Color32::CYAN,
-        },
+pub(super) fn get_value_type_color(value_type: ValueType) -> egui::Color32 {
+    get_base_type_color(value_type.base)
+}
+
+fn get_port_color(port: &Port) -> egui::Color32 {
+    match port.kind {
+        PortKind::Execution => EXECUTION_PORT_COLOR,
+        PortKind::Data => {
+            if port.compatible_types.len() == 1 {
+                get_value_type_color(port.compatible_types[0])
+            } else {
+                NEUTRAL_PORT_COLOR
+            }
+        }
     }
 }
 

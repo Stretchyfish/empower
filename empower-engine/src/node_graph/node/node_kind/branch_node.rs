@@ -1,7 +1,7 @@
 use super::NodeKind;
 use crate::{
     assets::Assets,
-    compiler::{CompilePlan, CompilePlanStep, RegisterAddress},
+    compiler::{CompilePlan, CompilePlanStep, CompiledInput, RegisterAddress},
     node_graph::port::PortDefinition,
     project::ProjectState,
     value::{BaseType, ValueType},
@@ -33,14 +33,14 @@ impl NodeKind for BranchNode {
     }
     fn compile(
         &self,
-        input: &[RegisterAddress],
+        inputs: &[CompiledInput],
         _: &[RegisterAddress],
         _: &Assets,
         _: &ProjectState,
     ) -> Result<CompilePlan, String> {
         Ok(CompilePlan {
             steps: vec![
-                CompilePlanStep::JumpIfFalse(input[0], "else"),
+                CompilePlanStep::JumpIfFalse(inputs[0].register, "else"),
                 CompilePlanStep::CompileFromOutput(0),
                 CompilePlanStep::Jump("end"),
                 CompilePlanStep::Mark("else"),

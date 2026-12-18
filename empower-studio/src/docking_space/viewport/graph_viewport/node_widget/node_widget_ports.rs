@@ -1,4 +1,5 @@
 use std::collections::{HashMap, VecDeque};
+use std::f32::consts::TAU;
 
 use empower_engine::node_graph::port::{PortDirection, PortKind};
 use empower_engine::node_graph::{NodeGraphKey, Port};
@@ -6,13 +7,155 @@ use empower_engine::value::{BaseType, ContainerKind, Value, ValueType};
 
 use super::GraphViewportAction;
 
-use super::super::get_port_color;
+use super::super::{EXECUTION_PORT_COLOR, NEUTRAL_PORT_COLOR, get_value_type_color};
 
 use super::PORT_SIZE;
 use super::layout::{
     EDIT_GAP as TEXT_AND_EDIT_HORIZONTAL_BUFFER, EDIT_WIDTH as INTEGER_EDIT_BOX_LENGTH, NodeLayout,
     PORT_FONT_SIZE as PORT_TEXT_FONT_SIZE, PORT_LABEL_PADDING as PORT_AND_TEXT_HORIZONTAL_BUFFER,
 };
+
+const PORT_RADIUS: f32 = 25.0;
+const COMPATIBLE_PORT_RADIUS: f32 = 27.0;
+const MAX_SEGMENTED_PORT_TYPES: usize = 4;
+const PORT_INNER_FILL: egui::Color32 = egui::Color32::from_rgb(26, 29, 36);
+const PORT_BORDER_COLOR: egui::Color32 = egui::Color32::from_rgb(15, 17, 21);
+const INCOMPATIBLE_DIM_FACTOR: f32 = 0.22;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PortHighlight {
+    Normal,
+    Source,
+    Compatible,
+    Incompatible,
+}
+
+fn classify_port_highlight(port: &Port, active_drag_port: Option<&Port>) -> PortHighlight {
+    match active_drag_port {
+        None => PortHighlight::Normal,
+        Some(source) if source.key == port.key => PortHighlight::Source,
+        Some(source)
+            if source.direction != port.direction
+                && source.node_key != port.node_key
+                && source.compatible_with(port) =>
+        {
+            PortHighlight::Compatible
+        }
+        Some(_) => PortHighlight::Incompatible,
+    }
+}
+
+fn apply_dim(color: egui::Color32, highlight: PortHighlight) -> egui::Color32 {
+    if highlight == PortHighlight::Incompatible {
+        color.gamma_multiply(INCOMPATIBLE_DIM_FACTOR)
+    } else {
+        color
+    }
+}
+
+fn paint_arc(
+    painter: &egui::Painter,
+    center: egui::Pos2,
+    radius: f32,
+    start_angle: f32,
+    end_angle: f32,
+    stroke: egui::Stroke,
+) {
+    const ARC_SEGMENTS: usize = 12;
+    let points: Vec<egui::Pos2> = (0..=ARC_SEGMENTS)
+        .map(|step| {
+            let t = step as f32 / ARC_SEGMENTS as f32;
+            let angle = start_angle + (end_angle - start_angle) * t;
+            center + egui::vec2(angle.cos() * radius, angle.sin() * radius)
+        })
+        .collect();
+    painter.add(egui::Shape::line(points, stroke));
+}
+
+fn paint_port(
+    painter: &egui::Painter,
+    position: egui::Pos2,
+    port: &Port,
+    connected_value_type: Option<ValueType>,
+    highlight: PortHighlight,
+) {
+    let radius = if highlight == PortHighlight::Compatible {
+        COMPATIBLE_PORT_RADIUS
+    } else {
+        PORT_RADIUS
+    };
+
+    match highlight {
+        PortHighlight::Compatible => {
+            painter.circle_stroke(
+                position,
+                radius + 8.0,
+                egui::Stroke::new(4.5, egui::Color32::WHITE),
+            );
+        }
+        PortHighlight::Source => {
+            painter.circle_stroke(
+                position,
+                radius + 7.0,
+                egui::Stroke::new(3.0, egui::Color32::from_white_alpha(180)),
+            );
+        }
+        PortHighlight::Normal | PortHighlight::Incompatible => {}
+    }
+
+    match port.kind {
+        PortKind::Execution => {
+            let exec_color = apply_dim(EXECUTION_PORT_COLOR, highlight);
+            painter.circle(position, radius, exec_color, egui::Stroke::NONE);
+        }
+        PortKind::Data => {
+            let border = egui::Stroke::new(2.5, apply_dim(PORT_BORDER_COLOR, highlight));
+
+            if let Some(resolved_type) = connected_value_type
+                .or_else(|| (port.compatible_types.len() == 1).then(|| port.compatible_types[0]))
+            {
+                let fill = apply_dim(get_value_type_color(resolved_type), highlight);
+                painter.circle(position, radius, fill, border);
+            } else if (2..=MAX_SEGMENTED_PORT_TYPES).contains(&port.compatible_types.len()) {
+                painter.circle(
+                    position,
+                    radius,
+                    apply_dim(PORT_INNER_FILL, highlight),
+                    border,
+                );
+
+                let count = port.compatible_types.len();
+                let step = TAU / count as f32;
+                let gap = 0.22_f32;
+                let ring_radius = radius - 4.5;
+                for (index, value_type) in port.compatible_types.iter().enumerate() {
+                    let start_angle =
+                        -std::f32::consts::FRAC_PI_2 + index as f32 * step + gap / 2.0;
+                    let end_angle =
+                        -std::f32::consts::FRAC_PI_2 + (index + 1) as f32 * step - gap / 2.0;
+                    let segment_color = apply_dim(get_value_type_color(*value_type), highlight);
+                    paint_arc(
+                        painter,
+                        position,
+                        ring_radius,
+                        start_angle,
+                        end_angle,
+                        egui::Stroke::new(7.5, segment_color),
+                    );
+                }
+            } else {
+                let neutral = apply_dim(NEUTRAL_PORT_COLOR, highlight);
+                painter.circle(
+                    position,
+                    radius,
+                    apply_dim(PORT_INNER_FILL, highlight),
+                    egui::Stroke::new(6.0, neutral),
+                );
+                painter.circle_filled(position, 7.5, neutral);
+            }
+        }
+    }
+}
 
 #[allow(clippy::too_many_arguments)]
 pub fn show(
@@ -22,6 +165,8 @@ pub fn show(
     port: &Port,
     port_index: usize,
     port_has_connection: &bool,
+    connected_value_type: Option<ValueType>,
+    active_drag_port: Option<&Port>,
     graph_viewport_title: &String,
     graph_viewport_action: &mut VecDeque<GraphViewportAction>,
     layout: &NodeLayout,
@@ -80,10 +225,14 @@ pub fn show(
 
     port_response.on_hover_text(format!("{} : {:?}", type_text, compatible_type_text));
 
-    let port_color = get_port_color(port);
-
-    ui.painter()
-        .circle(port_position, 25.0, port_color, egui::Stroke::NONE);
+    let highlight = classify_port_highlight(port, active_drag_port);
+    paint_port(
+        ui.painter(),
+        port_position,
+        port,
+        connected_value_type,
+        highlight,
+    );
 
     if *developer_mode {
         ui.painter().text(
@@ -111,6 +260,12 @@ pub fn show(
             y: 0.0,
         };
 
+    let label_color = if highlight == PortHighlight::Incompatible {
+        egui::Color32::from_white_alpha(80)
+    } else {
+        egui::Color32::WHITE
+    };
+
     let painted_text = ui.painter().text(
         port_text_position,
         if port.direction == PortDirection::Input {
@@ -120,7 +275,7 @@ pub fn show(
         },
         &port.name,
         egui::FontId::proportional(PORT_TEXT_FONT_SIZE),
-        egui::Color32::WHITE,
+        label_color,
     );
 
     if port.kind == PortKind::Execution {
@@ -361,6 +516,94 @@ mod tests {
             EditablePortValue::TextBox("not_a_number".to_string())
                 .attempt_to_convert_to_value(&numeric_and_list),
             None
+        );
+    }
+
+    #[test]
+    fn classify_port_highlight_distinguishes_source_compatible_and_incompatible_ports() {
+        let image_output = Port::new(
+            1,
+            10,
+            PortDefinition::new_output_data_port(
+                "image".to_string(),
+                vec![ValueType::single(BaseType::Image)],
+            ),
+        );
+        let visualize_input = Port::new(
+            2,
+            20,
+            PortDefinition::new_input_data_port(
+                "value".to_string(),
+                vec![
+                    ValueType::single(BaseType::Image),
+                    ValueType::single(BaseType::MathFunction),
+                    ValueType::list(BaseType::Point2d),
+                ],
+            ),
+        );
+        let print_input = Port::new(
+            3,
+            30,
+            PortDefinition::new_input_data_port(
+                "value".to_string(),
+                vec![
+                    ValueType::single(BaseType::Integer),
+                    ValueType::single(BaseType::Float),
+                ],
+            ),
+        );
+        let same_node_input = Port::new(
+            4,
+            10,
+            PortDefinition::new_input_data_port(
+                "same".to_string(),
+                vec![ValueType::single(BaseType::Image)],
+            ),
+        );
+        let other_image_output = Port::new(
+            5,
+            40,
+            PortDefinition::new_output_data_port(
+                "other".to_string(),
+                vec![ValueType::single(BaseType::Image)],
+            ),
+        );
+        let int_list_output = Port::new(
+            6,
+            50,
+            PortDefinition::new_output_data_port(
+                "list".to_string(),
+                vec![ValueType::list(BaseType::Integer)],
+            ),
+        );
+
+        assert_eq!(
+            classify_port_highlight(&visualize_input, None),
+            PortHighlight::Normal
+        );
+        assert_eq!(
+            classify_port_highlight(&image_output, Some(&image_output)),
+            PortHighlight::Source
+        );
+        assert_eq!(
+            classify_port_highlight(&visualize_input, Some(&image_output)),
+            PortHighlight::Compatible
+        );
+        assert_eq!(
+            classify_port_highlight(&print_input, Some(&image_output)),
+            PortHighlight::Incompatible
+        );
+        assert_eq!(
+            classify_port_highlight(&same_node_input, Some(&image_output)),
+            PortHighlight::Incompatible
+        );
+        assert_eq!(
+            classify_port_highlight(&other_image_output, Some(&image_output)),
+            PortHighlight::Incompatible
+        );
+        assert_eq!(
+            classify_port_highlight(&visualize_input, Some(&int_list_output)),
+            PortHighlight::Incompatible
         );
     }
 }

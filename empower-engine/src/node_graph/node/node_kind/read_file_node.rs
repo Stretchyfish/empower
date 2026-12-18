@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use super::NodeKind;
 use crate::{
     assets::{AssetId, AssetKind, Assets},
-    compiler::{CompilePlan, CompilePlanStep, Instruction, RegisterAddress},
+    compiler::{CompilePlan, CompilePlanStep, CompiledInput, Instruction, RegisterAddress},
     node_graph::{node::SettingsKind, port::PortDefinition},
     project::ProjectState,
     value::{BaseType, Value, ValueType},
@@ -91,7 +91,7 @@ impl NodeKind for ReadFileNode {
     }
     fn compile(
         &self,
-        _: &[RegisterAddress],
+        _: &[CompiledInput],
         output: &[RegisterAddress],
         assets: &Assets,
         project_state: &ProjectState,

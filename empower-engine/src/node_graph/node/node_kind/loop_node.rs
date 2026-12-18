@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use super::NodeKind;
 use crate::{
     assets::Assets,
-    compiler::{CompilePlan, CompilePlanStep, Instruction, RegisterAddress},
+    compiler::{CompilePlan, CompilePlanStep, CompiledInput, Instruction, RegisterAddress},
     node_graph::{node::SettingsKind, port::PortDefinition},
     project::ProjectState,
     value::{BaseType, Value, ValueType},
@@ -91,7 +91,7 @@ impl NodeKind for LoopNode {
     }
     fn compile(
         &self,
-        input: &[RegisterAddress],
+        inputs: &[CompiledInput],
         output: &[RegisterAddress],
         _: &Assets,
         _: &ProjectState,
@@ -103,12 +103,16 @@ impl NodeKind for LoopNode {
                 CompilePlanStep::Jump("entry"),
             ],
             "ranged" => vec![
-                CompilePlanStep::Emit(Instruction::Copy(input[0], output[1])),
+                CompilePlanStep::Emit(Instruction::Copy(inputs[0].register, output[1])),
                 CompilePlanStep::Mark("check"),
-                CompilePlanStep::Emit(Instruction::Compare(input[2], output[1], output[0])),
+                CompilePlanStep::Emit(Instruction::Compare(
+                    inputs[2].register,
+                    output[1],
+                    output[0],
+                )),
                 CompilePlanStep::JumpIfTrue(output[0], "end"),
                 CompilePlanStep::CompileFromOutput(0),
-                CompilePlanStep::Emit(Instruction::Add(output[1], input[1], output[1])),
+                CompilePlanStep::Emit(Instruction::Add(output[1], inputs[1].register, output[1])),
                 CompilePlanStep::Jump("check"),
                 CompilePlanStep::Mark("end"),
             ],

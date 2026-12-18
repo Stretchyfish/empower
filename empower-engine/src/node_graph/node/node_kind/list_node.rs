@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use super::NodeKind;
 use crate::{
     assets::Assets,
-    compiler::{CompilePlan, CompilePlanStep, Instruction, RegisterAddress},
+    compiler::{CompilePlan, CompilePlanStep, CompiledInput, Instruction, RegisterAddress},
     node_graph::{node::SettingsKind, port::PortDefinition},
     project::ProjectState,
     utility::alphabet_counter::AlphabetCounter,
@@ -54,8 +54,7 @@ impl NodeKind for ListNode {
     fn input_port_definitions(&self) -> Vec<PortDefinition> {
         let mut inputs = Vec::with_capacity(self.size);
 
-        let element_type =
-            BaseType::from_type_name(&self.value_type).unwrap_or(BaseType::Integer);
+        let element_type = BaseType::from_type_name(&self.value_type).unwrap_or(BaseType::Integer);
 
         let mut alphabet_counter = AlphabetCounter::new();
 
@@ -71,8 +70,7 @@ impl NodeKind for ListNode {
     }
 
     fn output_port_definitions(&self) -> Vec<PortDefinition> {
-        let element_type =
-            BaseType::from_type_name(&self.value_type).unwrap_or(BaseType::Integer);
+        let element_type = BaseType::from_type_name(&self.value_type).unwrap_or(BaseType::Integer);
 
         vec![PortDefinition::new_output_data_port(
             "".to_string(),
@@ -81,7 +79,7 @@ impl NodeKind for ListNode {
     }
     fn compile(
         &self,
-        input: &[RegisterAddress],
+        inputs: &[CompiledInput],
         output: &[RegisterAddress],
         _: &Assets,
         _: &ProjectState,
@@ -93,9 +91,9 @@ impl NodeKind for ListNode {
         }
         Ok(CompilePlan {
             steps: vec![CompilePlanStep::Emit(Instruction::CreateList(
-                input.to_vec(),
+                inputs.iter().map(|input| input.register).collect(),
                 output[0],
-            ))], // @TODO, this clone is potentially expensive, as all ports before should remain constant, this can likely be optimized
+            ))],
         })
     }
 }

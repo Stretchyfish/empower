@@ -2,8 +2,8 @@ use empower_engine::{
     self,
     assets::AssetKind,
     node_graph::node::node_kind::{
-        BranchNode, ImageNode, ListNode, LoopNode, MathGraphNode, PrintNode, ReadFileNode,
-        ShowImageNode, SubGraphNode, WaitNode,
+        BranchNode, ImageNode, ListNode, LoopNode, PrintNode, ReadFileNode, SubGraphNode,
+        VisualizeNode, WaitNode,
     },
     value::{BaseType, Value, ValueType},
 };
@@ -48,7 +48,7 @@ fn refreshing_image_node_updates_its_output_port() {
         .get_node_graph_mut(&project.entry_graph)
         .unwrap();
     let image = graph.add_node(ImageNode::new(), None);
-    let show_image = graph.add_node(ShowImageNode, None);
+    let visualize = graph.add_node(VisualizeNode, None);
 
     graph.nodes.get_mut(&image.node_key).unwrap().kind = Box::new(ImageNode::from(0));
     graph.refresh_node(&image.node_key);
@@ -59,7 +59,7 @@ fn refreshing_image_node_updates_its_output_port() {
         Some(Value::Image(Some(0)))
     );
     graph
-        .add_connection(&output_key, &show_image.input_port_keys[1])
+        .add_connection(&output_key, &visualize.input_port_keys[1])
         .unwrap();
 
     graph.nodes.get_mut(&image.node_key).unwrap().kind = Box::new(ImageNode::from(1));
@@ -74,7 +74,7 @@ fn refreshing_image_node_updates_its_output_port() {
         Some(Value::Image(Some(1)))
     );
     assert_eq!(
-        graph.connections_in.get(&show_image.input_port_keys[1]),
+        graph.connections_in.get(&visualize.input_port_keys[1]),
         Some(&output_key)
     );
 
@@ -93,7 +93,7 @@ fn refreshing_image_node_updates_its_output_port() {
     assert!(
         !graph
             .connections_in
-            .contains_key(&show_image.input_port_keys[1])
+            .contains_key(&visualize.input_port_keys[1])
     );
     assert!(!graph.connections_out.contains_key(&output_key));
 }
@@ -159,12 +159,12 @@ fn typed_list_ports_enforce_element_type_compatibility() {
         .unwrap();
 
     let list = graph.add_node(ListNode::new(), None);
-    let math_graph = graph.add_node(MathGraphNode, None);
+    let visualize = graph.add_node(VisualizeNode, None);
 
-    // Default ListNode produces list<integer>, which is incompatible with MathGraphNode (list<point2d>).
+    // Default ListNode produces list<integer>, which is incompatible with VisualizeNode (list<point2d>).
     assert!(
         graph
-            .add_connection(&list.output_port_keys[0], &math_graph.input_port_keys[1])
+            .add_connection(&list.output_port_keys[0], &visualize.input_port_keys[1])
             .is_err()
     );
 
@@ -176,7 +176,7 @@ fn typed_list_ports_enforce_element_type_compatibility() {
 
     let list_output = graph.nodes.get(&list.node_key).unwrap().output_port_keys[0];
     graph
-        .add_connection(&list_output, &math_graph.input_port_keys[1])
+        .add_connection(&list_output, &visualize.input_port_keys[1])
         .unwrap();
 
     // Switching ListNode to float automatically disconnects the now-incompatible wire.
@@ -188,7 +188,7 @@ fn typed_list_ports_enforce_element_type_compatibility() {
     assert!(
         !graph
             .connections_in
-            .contains_key(&math_graph.input_port_keys[1])
+            .contains_key(&visualize.input_port_keys[1])
     );
 }
 
@@ -222,9 +222,7 @@ fn custom_port_default_values_are_preserved() {
     let expected_inputs = graph.nodes[&ranged_loop.node_key]
         .kind
         .input_port_definitions();
-    assert!(
-        graph.ports[&ranged_loop.input_port_keys[3]].matches_definition(&expected_inputs[3])
-    );
+    assert!(graph.ports[&ranged_loop.input_port_keys[3]].matches_definition(&expected_inputs[3]));
 }
 
 #[test]
@@ -300,8 +298,7 @@ fn node_kinds_can_be_saved_and_copied() {
     graph.add_node(WaitNode, None);
     let list = graph.add_node(ListNode::new(), None);
     graph.add_node(ImageNode::new(), None);
-    graph.add_node(ShowImageNode, None);
-    graph.add_node(MathGraphNode, None);
+    graph.add_node(VisualizeNode, None);
     graph.add_node(SubGraphNode::new(), None);
     graph.add_node(ReadFileNode::asset(None), None);
 

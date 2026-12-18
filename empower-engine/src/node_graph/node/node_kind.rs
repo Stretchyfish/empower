@@ -3,7 +3,7 @@ use std::any::Any;
 use super::SettingsKind;
 use crate::{
     assets::Assets,
-    compiler::{CompilePlan, RegisterAddress},
+    compiler::{CompilePlan, CompiledInput, RegisterAddress},
     node_graph::port::PortDefinition,
     project::ProjectState,
 };
@@ -22,10 +22,8 @@ mod list_node;
 pub use list_node::ListNode;
 mod image_node;
 pub use image_node::ImageNode;
-mod show_image_node;
-pub use show_image_node::ShowImageNode;
-mod math_graph_node;
-pub use math_graph_node::MathGraphNode;
+mod visualize_node;
+pub use visualize_node::VisualizeNode;
 mod sub_graph_node;
 pub use sub_graph_node::SubGraphNode;
 mod read_file_node;
@@ -73,7 +71,7 @@ pub trait NodeKind: NodeKindClone + NodeKindAny {
     fn output_port_definitions(&self) -> Vec<PortDefinition>;
     fn compile(
         &self,
-        input_register_addresses: &[RegisterAddress],
+        inputs: &[CompiledInput],
         output_register_addresses: &[RegisterAddress],
         assets: &Assets,
         project_state: &ProjectState,

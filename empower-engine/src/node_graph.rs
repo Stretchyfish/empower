@@ -239,10 +239,9 @@ impl NodeGraph {
                 } else if existing_port.direction == PortDirection::Output
                     && definition.default_value.is_some()
                     && existing_port.value != definition.default_value
+                    && let Some(port) = self.ports.get_mut(&port_key)
                 {
-                    if let Some(port) = self.ports.get_mut(&port_key) {
-                        port.value = definition.default_value;
-                    }
+                    port.value = definition.default_value;
                 }
                 final_keys.push(port_key);
             } else {
