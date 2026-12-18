@@ -302,15 +302,31 @@ impl GraphViewport {
                 }
 
                 for highlighed_node_address in &cache.session.debug_highlighted_nodes {
-                    if highlighed_node_address.graph_id == self.graph_asset_id {
+                    if highlighed_node_address.graph_id == self.graph_asset_id
+                        && let Some(layout) = layouts.get(&highlighed_node_address.node_key)
+                    {
                         node_widget::highlight(
                             scene_ui,
                             &highlighed_node_address.node_key,
                             node_graph,
                             egui::Color32::GREEN,
-                            &layouts[&highlighed_node_address.node_key],
+                            layout,
                         );
                     }
+                }
+
+                if let Some(runtime_error) = cache.session.runtime_error.as_ref()
+                    && let Some(error_node_address) = runtime_error.node_address.as_ref()
+                    && error_node_address.graph_id == self.graph_asset_id
+                    && let Some(layout) = layouts.get(&error_node_address.node_key)
+                {
+                    node_widget::highlight(
+                        scene_ui,
+                        &error_node_address.node_key,
+                        node_graph,
+                        egui::Color32::from_rgb(220, 45, 45),
+                        layout,
+                    );
                 }
 
                 let node_keys: Vec<NodeGraphKey> = node_graph.nodes.keys().cloned().collect();
@@ -357,6 +373,20 @@ impl GraphViewport {
                         developer_mode,
                         &layouts[&node_key],
                         active_drag_port.as_ref(),
+                    );
+                }
+
+                if let Some(runtime_error) = cache.session.runtime_error.as_ref()
+                    && let Some(error_node_address) = runtime_error.node_address.as_ref()
+                    && error_node_address.graph_id == self.graph_asset_id
+                    && let Some(layout) = layouts.get(&error_node_address.node_key)
+                {
+                    node_widget::show_runtime_error_callout(
+                        scene_ui,
+                        &error_node_address.node_key,
+                        node_graph,
+                        layout,
+                        &runtime_error.message,
                     );
                 }
 

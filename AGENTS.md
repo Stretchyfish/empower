@@ -149,6 +149,7 @@ For UI changes in `empower-studio` or when asked to show visual output:
 
 - Run `cargo run -p empower-studio --bin capture` to render a headless screenshot of the default studio layout (writes to `target/screenshots/studio_default.png` by default; supports `--out`, `--width`, `--height`, and `--steps`).
 - To inspect custom graph or UI states, construct `EmpowerStudioApplication::new_headless()`, configure `studio_context` before drawing, and render off-screen with `egui_kittest`. Remove any temporary example or test files created solely for one-off captures before finishing.
+- When visualizing a node graph for the user, leave clear horizontal and vertical spacing between nodes so they do not overlap or crowd each other and all connections between ports are easily visible.
 - Open and visually inspect generated PNGs to verify layout, readability, and rendering rather than assuming they are correct.
 - Embed relevant screenshot PNGs in your response when presenting visual changes or answering visual questions.
 

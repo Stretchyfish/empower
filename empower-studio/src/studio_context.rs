@@ -21,7 +21,7 @@ mod settings;
 pub use settings::Settings;
 
 mod cache;
-pub use cache::Cache;
+pub use cache::{Cache, RuntimeNodeError, TerminalEntry};
 
 mod logging;
 pub use logging::Log;
@@ -212,12 +212,17 @@ impl StudioContext {
 
     fn compile(&mut self) {
         self.compile_result = None;
+        self.cache.session.runtime_error = None;
+        self.cache.session.debug_highlighted_nodes.clear();
         let compile_result =
             compiler::compile(&mut self.project, &CompileSettings::new_with_meta());
 
         if let Err(e) = compile_result {
             println!("Failed to compile: {}", e);
-            self.cache.session.outputs.push(e.to_string()); // @TODO, find a proper way to do logging
+            self.cache
+                .session
+                .outputs
+                .push(TerminalEntry::Error(format!("Compile error: {}", e))); // @TODO, find a proper way to do logging
             return;
         }
 
@@ -234,6 +239,9 @@ impl StudioContext {
             // panic!("Tried to start execution without a compiled program");
             return Err("Tried to start execution without a compiled program".to_string());
         }
+
+        self.cache.session.runtime_error = None;
+        self.cache.session.debug_highlighted_nodes.clear();
 
         self.executor = Some(Executor::new(
             self.compile_result.as_ref().unwrap().program.clone(),
@@ -379,6 +387,10 @@ impl StudioContext {
 
                 match load_project_result {
                     Ok(project) => {
+                        self.executor = None;
+                        self.compile_result = None;
+                        self.cache.session.runtime_error = None;
+                        self.cache.session.debug_highlighted_nodes.clear();
                         self.project = project;
                         self.cache.persistent.add_previous_project(project_path);
                     }

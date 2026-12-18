@@ -372,7 +372,6 @@ fn math_function_compiles_with_captured_inputs_and_roundtrips_json() {
 }
 
 #[test]
-#[should_panic(expected = "single-variable")]
 fn show_math_graph_rejects_multi_parameter_function() {
     let mut project = Project::new();
     {
@@ -396,9 +395,18 @@ fn show_math_graph_rejects_multi_parameter_function() {
         .unwrap()
         .program;
     let mut executor = Executor::new(program, ExecutorSettings::new());
+    let mut runtime_error = None;
     while executor.is_running() {
-        executor.run(None);
+        let output = executor.run(None);
+        if output.error.is_some() {
+            runtime_error = output.error;
+            break;
+        }
     }
+
+    let error = runtime_error.expect("multi-parameter function should produce a runtime error");
+    assert!(!executor.is_running());
+    assert!(error.message.contains("single-variable"));
 }
 
 #[test]
