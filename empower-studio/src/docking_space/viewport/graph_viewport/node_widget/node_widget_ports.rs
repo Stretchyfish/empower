@@ -1,5 +1,4 @@
 use std::collections::{HashMap, VecDeque};
-use std::f32::consts::TAU;
 
 use empower_engine::node_graph::port::{PortDirection, PortKind};
 use empower_engine::node_graph::{NodeGraphKey, Port};
@@ -7,7 +6,7 @@ use empower_engine::value::{BaseType, ContainerKind, Value, ValueType};
 
 use super::GraphViewportAction;
 
-use super::super::{EXECUTION_PORT_COLOR, NEUTRAL_PORT_COLOR, get_value_type_color};
+use super::super::{EXECUTION_PORT_COLOR, NEUTRAL_PORT_COLOR, dim_color, get_value_type_color};
 
 use super::PORT_SIZE;
 use super::layout::{
@@ -17,10 +16,7 @@ use super::layout::{
 
 const PORT_RADIUS: f32 = 25.0;
 const COMPATIBLE_PORT_RADIUS: f32 = 27.0;
-const MAX_SEGMENTED_PORT_TYPES: usize = 4;
 const PORT_INNER_FILL: egui::Color32 = egui::Color32::from_rgb(26, 29, 36);
-const PORT_BORDER_COLOR: egui::Color32 = egui::Color32::from_rgb(15, 17, 21);
-const INCOMPATIBLE_DIM_FACTOR: f32 = 0.22;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PortHighlight {
@@ -47,29 +43,10 @@ fn classify_port_highlight(port: &Port, active_drag_port: Option<&Port>) -> Port
 
 fn apply_dim(color: egui::Color32, highlight: PortHighlight) -> egui::Color32 {
     if highlight == PortHighlight::Incompatible {
-        color.gamma_multiply(INCOMPATIBLE_DIM_FACTOR)
+        dim_color(color)
     } else {
         color
     }
-}
-
-fn paint_arc(
-    painter: &egui::Painter,
-    center: egui::Pos2,
-    radius: f32,
-    start_angle: f32,
-    end_angle: f32,
-    stroke: egui::Stroke,
-) {
-    const ARC_SEGMENTS: usize = 12;
-    let points: Vec<egui::Pos2> = (0..=ARC_SEGMENTS)
-        .map(|step| {
-            let t = step as f32 / ARC_SEGMENTS as f32;
-            let angle = start_angle + (end_angle - start_angle) * t;
-            center + egui::vec2(angle.cos() * radius, angle.sin() * radius)
-        })
-        .collect();
-    painter.add(egui::Shape::line(points, stroke));
 }
 
 fn paint_port(
@@ -109,49 +86,20 @@ fn paint_port(
             painter.circle(position, radius, exec_color, egui::Stroke::NONE);
         }
         PortKind::Data => {
-            let border = egui::Stroke::new(2.5, apply_dim(PORT_BORDER_COLOR, highlight));
-
             if let Some(resolved_type) = connected_value_type
                 .or_else(|| (port.compatible_types.len() == 1).then(|| port.compatible_types[0]))
             {
                 let fill = apply_dim(get_value_type_color(resolved_type), highlight);
-                painter.circle(position, radius, fill, border);
-            } else if (2..=MAX_SEGMENTED_PORT_TYPES).contains(&port.compatible_types.len()) {
-                painter.circle(
-                    position,
-                    radius,
-                    apply_dim(PORT_INNER_FILL, highlight),
-                    border,
-                );
-
-                let count = port.compatible_types.len();
-                let step = TAU / count as f32;
-                let gap = 0.22_f32;
-                let ring_radius = radius - 4.5;
-                for (index, value_type) in port.compatible_types.iter().enumerate() {
-                    let start_angle =
-                        -std::f32::consts::FRAC_PI_2 + index as f32 * step + gap / 2.0;
-                    let end_angle =
-                        -std::f32::consts::FRAC_PI_2 + (index + 1) as f32 * step - gap / 2.0;
-                    let segment_color = apply_dim(get_value_type_color(*value_type), highlight);
-                    paint_arc(
-                        painter,
-                        position,
-                        ring_radius,
-                        start_angle,
-                        end_angle,
-                        egui::Stroke::new(7.5, segment_color),
-                    );
-                }
+                painter.circle(position, radius, fill, egui::Stroke::NONE);
             } else {
+                const RING_STROKE_WIDTH: f32 = 6.0;
                 let neutral = apply_dim(NEUTRAL_PORT_COLOR, highlight);
                 painter.circle(
                     position,
-                    radius,
+                    radius - RING_STROKE_WIDTH / 2.0,
                     apply_dim(PORT_INNER_FILL, highlight),
-                    egui::Stroke::new(6.0, neutral),
+                    egui::Stroke::new(RING_STROKE_WIDTH, neutral),
                 );
-                painter.circle_filled(position, 7.5, neutral);
             }
         }
     }

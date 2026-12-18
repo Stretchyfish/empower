@@ -272,6 +272,10 @@ impl GraphViewport {
 
                 show_scene_grid(scene_ui);
 
+                let active_drag_port = self
+                    .selected_port
+                    .and_then(|port_key| node_graph.ports.get(&port_key).cloned());
+
                 for connection in &node_graph.connections_in {
                     connection_widget::show(
                         scene_ui,
@@ -280,6 +284,7 @@ impl GraphViewport {
                         node_graph,
                         cached_port_positions,
                         developer_mode,
+                        active_drag_port.as_ref(),
                     );
                 }
 
@@ -309,9 +314,6 @@ impl GraphViewport {
                 }
 
                 let node_keys: Vec<NodeGraphKey> = node_graph.nodes.keys().cloned().collect();
-                let active_drag_port = self
-                    .selected_port
-                    .and_then(|port_key| node_graph.ports.get(&port_key).cloned());
 
                 for node_key in node_keys {
                     if self.selected_nodes.contains(&node_key) {
@@ -914,6 +916,19 @@ fn show_graph_viewport_debug_info(graph_viewport: &mut GraphViewport, ui: &mut e
 
 pub(super) const EXECUTION_PORT_COLOR: egui::Color32 = egui::Color32::from_rgb(248, 250, 252);
 pub(super) const NEUTRAL_PORT_COLOR: egui::Color32 = egui::Color32::from_rgb(148, 163, 184);
+
+pub(super) fn dim_color(color: egui::Color32) -> egui::Color32 {
+    const DIM_TARGET: [f32; 3] = [26.0, 26.0, 26.0];
+    const KEEP_FACTOR: f32 = 0.25;
+    let blend = |channel: u8, target: f32| -> u8 {
+        (channel as f32 * KEEP_FACTOR + target * (1.0 - KEEP_FACTOR)).round() as u8
+    };
+    egui::Color32::from_rgb(
+        blend(color.r(), DIM_TARGET[0]),
+        blend(color.g(), DIM_TARGET[1]),
+        blend(color.b(), DIM_TARGET[2]),
+    )
+}
 
 pub(super) fn get_base_type_color(base_type: BaseType) -> egui::Color32 {
     match base_type {

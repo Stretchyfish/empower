@@ -1,8 +1,15 @@
 use std::collections::HashMap;
 
-use empower_engine::node_graph::{NodeGraph, NodeGraphKey, port::PortDirection};
+use empower_engine::node_graph::{NodeGraph, NodeGraphKey, Port, port::PortDirection};
 
-use super::get_port_color;
+use super::{dim_color, get_port_color};
+
+fn is_port_active_for_drag(port: &Port, source: &Port) -> bool {
+    port.key == source.key
+        || (port.direction != source.direction
+            && port.node_key != source.node_key
+            && source.compatible_with(port))
+}
 
 fn connection_curve(
     from: egui::Pos2,
@@ -27,6 +34,7 @@ pub fn show(
     node_graph: &NodeGraph,
     cached_port_position: &HashMap<NodeGraphKey, egui::Pos2>,
     developer_mode: &bool,
+    active_drag_port: Option<&Port>,
 ) {
     if !cached_port_position.contains_key(port_from) || !cached_port_position.contains_key(port_to)
     // First time drawn, these values will not be there due to being drawn before node widget
@@ -37,7 +45,15 @@ pub fn show(
     let port_from_position = cached_port_position.get(port_from).unwrap();
     let port_to_position = cached_port_position.get(port_to).unwrap();
 
-    let connection_color = get_port_color(node_graph.ports.get(port_from).unwrap());
+    let from_port = node_graph.ports.get(port_from).unwrap();
+    let to_port = node_graph.ports.get(port_to).unwrap();
+    let mut connection_color = get_port_color(from_port);
+    if let Some(source) = active_drag_port
+        && (!is_port_active_for_drag(from_port, source)
+            || !is_port_active_for_drag(to_port, source))
+    {
+        connection_color = dim_color(connection_color);
+    }
 
     let curve = connection_curve(*port_from_position, *port_to_position, connection_color);
     let connection_curve_midpoint = curve.sample(0.5);
