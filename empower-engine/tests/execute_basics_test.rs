@@ -1,7 +1,7 @@
 use empower_engine::assets::{ASSET_FOLDER_ASSET_ID, AssetKind};
 use empower_engine::executor::{Executor, ExecutorSettings};
 use empower_engine::node_graph::node::node_kind::{
-    BranchNode, FormulaNode, LoopNode, NumberNode, PrintNode, ReadFileNode, SubGraphNode,
+    BranchNode, FormulaNode, LoopNode, NumberNode, PrintNode, ReadFileNode, SubGraphNode, TextNode,
 };
 use empower_engine::project::ProjectState;
 use empower_engine::{
@@ -510,4 +510,37 @@ fn number_node_executes_integer_and_float_values() {
     }
 
     assert_eq!(output, vec!["42.5"]);
+}
+
+#[test]
+fn text_node_executes_and_prints_value() {
+    let mut project = empower_engine::project::Project::new();
+    {
+        let graph = project
+            .assets
+            .get_node_graph_mut(&project.entry_graph)
+            .unwrap();
+        let start = graph.get_node_handle(graph.start_node_key);
+        let text_node = graph.add_node(TextNode::from_text("hello empower"), None);
+        let print = graph.add_node(PrintNode, None);
+
+        graph
+            .add_connection(&start.output_port_keys[0], &print.input_port_keys[0])
+            .unwrap();
+        graph
+            .add_connection(&text_node.output_port_keys[0], &print.input_port_keys[1])
+            .unwrap();
+    }
+
+    let program = compile(&mut project, &CompileSettings::new())
+        .unwrap()
+        .program;
+    let mut executor = Executor::new(program, ExecutorSettings::new());
+
+    let mut output = Vec::new();
+    while executor.is_running() {
+        output.extend(executor.run(None).outputs);
+    }
+
+    assert_eq!(output, vec!["hello empower"]);
 }

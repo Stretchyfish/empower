@@ -4,7 +4,7 @@ use empower_engine::node_graph::node::{
     NodeKind,
     node_kind::{
         BranchNode, FormulaNode, ImageNode, ListNode, LoopNode, NumberNode, PrintNode,
-        ReadFileNode, SubGraphNode, VisualizeNode, WaitNode,
+        ReadFileNode, SubGraphNode, TextNode, VisualizeNode, WaitNode,
     },
 };
 
@@ -98,6 +98,13 @@ static NODE_CATALOG: &[NodeCatalogEntry] = &[
         keywords: &["int", "integer", "float", "const", "constant", "literal"],
         description: "Outputs an integer or float value (inferred automatically).",
         constructor: || Box::new(NumberNode::new()),
+    },
+    NodeCatalogEntry {
+        name: "Text",
+        category: NodeCategory::Values,
+        keywords: &["string", "str", "message", "const", "literal"],
+        description: "Outputs a text string value.",
+        constructor: || Box::new(TextNode::new()),
     },
     NodeCatalogEntry {
         name: "List",
@@ -917,7 +924,7 @@ mod tests {
             .iter()
             .map(|e| e.name)
             .collect();
-        assert_eq!(values_matches, vec!["Image", "List", "Number"]);
+        assert_eq!(values_matches, vec!["Image", "List", "Number", "Text"]);
     }
 
     #[test]
@@ -961,18 +968,18 @@ mod tests {
         assert!(picker.expanded_categories[NodeCategory::Values.index()]);
         assert!(actions.is_empty());
 
-        // Down twice moves from Values (0) -> Number (1) -> List (2).
+        // Down twice moves from Values (0) -> Number (1) -> Text (2).
         send_key(&mut picker, &mut actions, egui::Key::ArrowDown);
         send_key(&mut picker, &mut actions, egui::Key::ArrowDown);
         assert_eq!(picker.highlighted_index, 2);
 
-        // Enter picks List and closes the picker.
+        // Enter picks Text and closes the picker.
         send_key(&mut picker, &mut actions, egui::Key::Enter);
         assert!(!picker.is_open());
         assert_eq!(actions.len(), 1);
         assert!(matches!(
             actions.front(),
-            Some(GraphViewportAction::PickNode { node_kind, .. }) if node_kind.name() == "list"
+            Some(GraphViewportAction::PickNode { node_kind, .. }) if node_kind.name() == "text"
         ));
 
         // Reopening resets categories to collapsed.

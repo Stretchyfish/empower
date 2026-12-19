@@ -32,6 +32,8 @@ mod formula_node;
 pub use formula_node::FormulaNode;
 mod number_node;
 pub use number_node::NumberNode;
+mod text_node;
+pub use text_node::TextNode;
 
 pub trait NodeKindClone {
     fn clone_box(&self) -> Box<dyn NodeKind>;
