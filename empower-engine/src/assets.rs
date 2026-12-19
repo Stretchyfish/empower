@@ -114,11 +114,33 @@ impl Assets {
         Ok(asset_id)
     }
 
+    pub fn create_entry_graph(
+        &mut self,
+        parent: Option<AssetId>,
+        name: &'static str,
+    ) -> Result<AssetId, String> {
+        let asset_id = self.get_asset_id();
+        let meta = self.create_node_graph_with(&parent, asset_id, name, NodeGraph::new(name))?;
+        self.meta.insert(asset_id, meta);
+        self.modified_assets.insert(asset_id);
+        Ok(asset_id)
+    }
+
     fn create_node_graph(
         &mut self,
         parent: &Option<AssetId>,
         asset_id: AssetId,
         name: &'static str,
+    ) -> Result<AssetMeta, String> {
+        self.create_node_graph_with(parent, asset_id, name, NodeGraph::new_sub_graph(name))
+    }
+
+    fn create_node_graph_with(
+        &mut self,
+        parent: &Option<AssetId>,
+        asset_id: AssetId,
+        name: &'static str,
+        node_graph: NodeGraph,
     ) -> Result<AssetMeta, String> {
         let name_with_affix = String::from(name) + ".graph";
 
@@ -133,7 +155,6 @@ impl Assets {
             ));
         }
 
-        let node_graph = NodeGraph::new(name);
         self.loaded_assets
             .loaded_node_graphs
             .insert(asset_id, node_graph);

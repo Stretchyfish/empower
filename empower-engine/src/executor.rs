@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use crate::{
     assets::AssetId,
     compiler::{
-        Instruction, Program,
+        CompiledGraph, Instruction, Program, RegisterAddress,
         formula::{MathFunction, evaluate_formula},
     },
     value::Value,
@@ -23,10 +23,12 @@ pub use runtime_error::{RuntimeError, RuntimeErrorKind};
 mod window_manager;
 use window_manager::WindowManager;
 
-type FrameIndex = usize;
-type PointerIndex = usize;
+type FrameId = u64;
+type PointerId = u64;
 
 type InstructionAddress = usize;
+
+const MAX_CALL_DEPTH: usize = 64;
 
 pub struct Executor {
     program: Program,
@@ -34,12 +36,15 @@ pub struct Executor {
     window_manager: WindowManager,
 
     frames: Vec<GraphFrame>,
+    next_frame_id: FrameId,
     last_error: Option<RuntimeError>,
 }
 
 impl Executor {
     pub fn new(program: Program, settings: ExecutorSettings) -> Self {
-        let initial_frame = GraphFrame::new(program.entry_graph_id);
+        let entry_compiled_graph = program.compiled_graphs.get(&program.entry_graph_id);
+        let initial_frame =
+            GraphFrame::new(1, program.entry_graph_id, entry_compiled_graph, None, 0);
 
         Self {
             program,
@@ -48,6 +53,7 @@ impl Executor {
             window_manager: WindowManager::new(),
 
             frames: vec![initial_frame],
+            next_frame_id: 2,
             last_error: None,
         }
     }
@@ -83,7 +89,7 @@ impl Executor {
         let mut execution_actions = Vec::new();
         let mut runtime_failure: Option<(AssetId, InstructionAddress, RuntimeErrorKind)> = None;
 
-        'frame_loop: for (frame_index, frame) in self.frames.iter_mut().enumerate() {
+        'frame_loop: for frame in self.frames.iter_mut() {
             let Some(graph) = self.program.compiled_graphs.get(&frame.graph_id) else {
                 runtime_failure = Some((
                     frame.graph_id,
@@ -98,10 +104,11 @@ impl Executor {
 
             let time_now = std::time::Instant::now();
 
-            for (pointer_index, pointer) in frame.pointers.iter_mut().enumerate() {
+            for pointer in frame.pointers.iter_mut() {
                 match &pointer.state // @TODO, consider moving this state bahavior into the instructions
                 {
                     InstructionPointerState::Running => {},
+                    InstructionPointerState::WaitingForFrame(_) => continue,
                     InstructionPointerState::Sleeping(time_wake) =>
                     {
                         if time_now < *time_wake
@@ -253,8 +260,9 @@ impl Executor {
                     next_instruction,
                     &self.program,
                     &mut self.window_manager,
-                    frame_index,
-                    pointer_index,
+                    &mut self.next_frame_id,
+                    frame.id,
+                    frame.call_depth,
                     &mut frame.value_registers,
                     pointer,
                     ui.is_some(),
@@ -271,7 +279,9 @@ impl Executor {
                     }
                 }
 
-                if let Some(artificial_delay) = self.settings.artificial_delay {
+                if let Some(artificial_delay) = self.settings.artificial_delay
+                    && !matches!(pointer.state, InstructionPointerState::WaitingForFrame(_))
+                {
                     let wake_time = match pointer.state {
                         InstructionPointerState::Sleeping(instant) => {
                             instant.checked_add(artificial_delay)
@@ -308,43 +318,119 @@ impl Executor {
 
         for action in execution_actions {
             match action {
-                ExecutionAction::AddFrame(node_graph_asset_id) => {
-                    self.frames.push(GraphFrame::new(node_graph_asset_id));
+                ExecutionAction::AddFrame(new_frame) => {
+                    self.frames.push(new_frame);
                 }
-                // ExecutionAction::RemoveFrame( frame_index ) =>
-                // {
-                //     self.frames.remove( frame_index );
-                // },
                 ExecutionAction::AddPointer(
-                    frame_index,
-                    parent_pointer_index,
+                    frame_id,
+                    parent_pointer_id,
                     start_instruction_address,
                 ) => {
-                    self.frames[frame_index].pointers[parent_pointer_index].active_children += 1;
-                    self.frames[frame_index]
-                        .pointers
-                        .push(InstructionPointer::from(
-                            start_instruction_address,
-                            parent_pointer_index,
-                        )); // This is potentially slightly dangerous in the future, as it might access a frame that has been removed
+                    if let Some(frame) = self.frames.iter_mut().find(|frame| frame.id == frame_id) {
+                        if let Some(parent_pointer) = frame
+                            .pointers
+                            .iter_mut()
+                            .find(|pointer| pointer.id == parent_pointer_id)
+                        {
+                            parent_pointer.active_children += 1;
+                        }
+                        frame.spawn_child_pointer(start_instruction_address, parent_pointer_id);
+                    }
                 }
-                ExecutionAction::RemovePointer(frame_index, pointer_index) => {
-                    let frame = self.frames.get_mut(frame_index).unwrap();
+                ExecutionAction::RemovePointer(frame_id, pointer_id) => {
+                    self.remove_pointer_by_id(frame_id, pointer_id);
+                }
+                ExecutionAction::ReturnOutputs {
+                    frame_id,
+                    pointer_id,
+                    values,
+                } => {
+                    let caller = self
+                        .frames
+                        .iter_mut()
+                        .find(|frame| frame.id == frame_id)
+                        .and_then(|frame| frame.caller.take());
 
-                    let removed_pointer = frame.pointers.remove(pointer_index);
-
-                    if let Some(parent) = removed_pointer.parent {
-                        frame.pointers.get_mut(parent).unwrap().active_children -= 1;
+                    if let Some(caller) = caller
+                        && let Some(caller_frame) = self
+                            .frames
+                            .iter_mut()
+                            .find(|frame| frame.id == caller.frame_id)
+                    {
+                        for (register_address, value) in
+                            caller.output_registers.into_iter().zip(values)
+                        {
+                            caller_frame.value_registers.insert(register_address, value);
+                        }
+                        if let Some(waiting_pointer) =
+                            caller_frame.pointers.iter_mut().find(|pointer| {
+                                matches!(
+                                    pointer.state,
+                                    InstructionPointerState::WaitingForFrame(id) if id == frame_id
+                                )
+                            })
+                        {
+                            waiting_pointer.state = InstructionPointerState::Running;
+                        }
                     }
 
-                    if self.frames[frame_index].pointers.is_empty() {
-                        self.frames.remove(frame_index);
-                    }
+                    self.remove_pointer_by_id(frame_id, pointer_id);
                 }
             }
         }
 
         execution_output
+    }
+
+    fn remove_pointer_by_id(&mut self, frame_id: FrameId, pointer_id: PointerId) {
+        let Some(frame_position) = self.frames.iter().position(|frame| frame.id == frame_id) else {
+            return;
+        };
+
+        let frame = &mut self.frames[frame_position];
+        let Some(pointer_position) = frame
+            .pointers
+            .iter()
+            .position(|pointer| pointer.id == pointer_id)
+        else {
+            return;
+        };
+
+        let removed_pointer = frame.pointers.remove(pointer_position);
+
+        if let Some(parent_id) = removed_pointer.parent
+            && let Some(parent_pointer) = frame
+                .pointers
+                .iter_mut()
+                .find(|pointer| pointer.id == parent_id)
+        {
+            parent_pointer.active_children = parent_pointer.active_children.saturating_sub(1);
+        }
+
+        if frame.pointers.is_empty() {
+            let removed_frame = self.frames.remove(frame_position);
+            // If the child frame exited without hitting OutputsNode, stop the waiting caller
+            // pointer rather than leaving it stalled or continuing with uninitialized outputs.
+            if let Some(caller) = removed_frame.caller {
+                let waiting_pointer_id = self
+                    .frames
+                    .iter()
+                    .find(|frame| frame.id == caller.frame_id)
+                    .and_then(|caller_frame| {
+                        caller_frame.pointers.iter().find_map(|pointer| {
+                            matches!(
+                                pointer.state,
+                                InstructionPointerState::WaitingForFrame(id) if id == frame_id
+                            )
+                            .then_some(pointer.id)
+                        })
+                    });
+
+                if let Some(waiting_pointer_id) = waiting_pointer_id {
+                    self.remove_pointer_by_id(caller.frame_id, waiting_pointer_id);
+                }
+            }
+        }
     }
 }
 
@@ -358,8 +444,9 @@ fn execute_instruction(
     instruction: &Instruction,
     program: &Program,
     window_manager: &mut WindowManager,
-    frame_index: FrameIndex,
-    pointer_index: PointerIndex,
+    next_frame_id: &mut FrameId,
+    frame_id: FrameId,
+    call_depth: usize,
     value_registers: &mut HashMap<i32, Value>,
     pointer: &mut InstructionPointer,
     has_ui: bool,
@@ -396,7 +483,20 @@ fn execute_instruction(
             execution_output.outputs.push(text);
         }
         Instruction::Return => {
-            execution_actions.push(ExecutionAction::RemovePointer(frame_index, pointer_index));
+            execution_actions.push(ExecutionAction::RemovePointer(frame_id, pointer.id));
+        }
+        Instruction::ReturnOutputs(output_register_addresses) => {
+            let mut values = Vec::with_capacity(output_register_addresses.len());
+            for register_address in output_register_addresses {
+                values.push(
+                    read_register(value_registers, register_address, "ReturnOutputs")?.clone(),
+                );
+            }
+            execution_actions.push(ExecutionAction::ReturnOutputs {
+                frame_id,
+                pointer_id: pointer.id,
+                values,
+            });
         }
         Instruction::JumpIfFalse(instruction_address, register_address) => {
             if !read_bool_register(value_registers, register_address, "JumpIfFalse")? {
@@ -422,14 +522,58 @@ fn execute_instruction(
                 })?;
             pointer.state = InstructionPointerState::Sleeping(wake_time);
         }
-        Instruction::CallGraph(node_graph_id) => {
-            if !program.compiled_graphs.contains_key(node_graph_id) {
-                return Err(RuntimeErrorKind::MissingAsset(format!(
-                    "Compiled graph '{}' was not found",
-                    node_graph_id
+        Instruction::CallGraph {
+            graph_id,
+            input_registers,
+            output_registers,
+        } => {
+            if call_depth + 1 > MAX_CALL_DEPTH {
+                return Err(RuntimeErrorKind::Internal(format!(
+                    "Maximum subgraph call depth ({}) exceeded",
+                    MAX_CALL_DEPTH
                 )));
             }
-            execution_actions.push(ExecutionAction::AddFrame(*node_graph_id));
+
+            let Some(compiled_child) = program.compiled_graphs.get(graph_id) else {
+                return Err(RuntimeErrorKind::MissingAsset(format!(
+                    "Compiled graph '{}' was not found",
+                    graph_id
+                )));
+            };
+
+            if input_registers.len() != compiled_child.input_registers.len() {
+                return Err(RuntimeErrorKind::Internal(format!(
+                    "SubGraph '{}' expected {} input(s), got {}",
+                    graph_id,
+                    compiled_child.input_registers.len(),
+                    input_registers.len()
+                )));
+            }
+
+            let child_frame_id = *next_frame_id;
+            *next_frame_id += 1;
+
+            let mut child_frame = GraphFrame::new(
+                child_frame_id,
+                *graph_id,
+                Some(compiled_child),
+                Some(CallerContinuation {
+                    frame_id,
+                    output_registers: output_registers.clone(),
+                }),
+                call_depth + 1,
+            );
+
+            for (caller_register, child_register) in input_registers
+                .iter()
+                .zip(compiled_child.input_registers.iter())
+            {
+                let value = read_register(value_registers, caller_register, "CallGraph")?.clone();
+                child_frame.value_registers.insert(*child_register, value);
+            }
+
+            pointer.state = InstructionPointerState::WaitingForFrame(child_frame_id);
+            execution_actions.push(ExecutionAction::AddFrame(child_frame));
         }
         Instruction::ShowImage(register_address) => {
             let image_asset_id =
@@ -453,8 +597,8 @@ fn execute_instruction(
         }
         Instruction::Fork(instruction_address) => {
             execution_actions.push(ExecutionAction::AddPointer(
-                frame_index,
-                pointer_index,
+                frame_id,
+                pointer.id,
                 *instruction_address,
             ));
         }
@@ -588,33 +732,71 @@ fn execute_instruction(
     Ok(StepControl::Advance)
 }
 
+struct CallerContinuation {
+    frame_id: FrameId,
+    output_registers: Vec<RegisterAddress>,
+}
+
 pub struct GraphFrame {
+    id: FrameId,
     graph_id: AssetId,
     value_registers: HashMap<i32, Value>,
     pointers: Vec<InstructionPointer>,
+    next_pointer_id: PointerId,
+    caller: Option<CallerContinuation>,
+    call_depth: usize,
 }
 
 impl GraphFrame {
-    pub fn new(graph_id: AssetId) -> Self {
-        GraphFrame {
-            graph_id,
-            value_registers: HashMap::new(),
-            pointers: vec![InstructionPointer::new()],
+    fn new(
+        id: FrameId,
+        graph_id: AssetId,
+        compiled_graph: Option<&CompiledGraph>,
+        caller: Option<CallerContinuation>,
+        call_depth: usize,
+    ) -> Self {
+        let mut value_registers = HashMap::new();
+        if let Some(compiled_graph) = compiled_graph {
+            for (register_address, value) in &compiled_graph.default_registers {
+                value_registers.insert(*register_address, value.clone());
+            }
         }
+
+        GraphFrame {
+            id,
+            graph_id,
+            value_registers,
+            pointers: vec![InstructionPointer::new(1)],
+            next_pointer_id: 2,
+            caller,
+            call_depth,
+        }
+    }
+
+    fn spawn_child_pointer(&mut self, start_address: usize, parent_id: PointerId) {
+        let pointer_id = self.next_pointer_id;
+        self.next_pointer_id += 1;
+        self.pointers.push(InstructionPointer::from(
+            pointer_id,
+            start_address,
+            parent_id,
+        ));
     }
 }
 
 struct InstructionPointer {
+    id: PointerId,
     next_address: usize,
     state: InstructionPointerState,
 
-    parent: Option<usize>,
+    parent: Option<PointerId>,
     active_children: usize,
 }
 
 impl InstructionPointer {
-    pub fn new() -> Self {
+    pub fn new(id: PointerId) -> Self {
         Self {
+            id,
             next_address: 0,
             state: InstructionPointerState::Running,
 
@@ -623,8 +805,9 @@ impl InstructionPointer {
         }
     }
 
-    pub fn from(instruction_address: usize, parent: usize) -> Self {
+    pub fn from(id: PointerId, instruction_address: usize, parent: PointerId) -> Self {
         Self {
+            id,
             next_address: instruction_address,
             state: InstructionPointerState::Running,
 
@@ -766,16 +949,21 @@ fn sample_math_function(
 
 enum InstructionPointerState {
     Running,
+    WaitingForFrame(FrameId),
     Sleeping(std::time::Instant),
     ShowImage(String, Option<AssetId>),
     ShowMathGraph(String, MathGraphContent),
 }
 
 enum ExecutionAction {
-    AddFrame(AssetId),
-    // RemoveFrame( FrameIndex ), // @TODO, add this back with a "stop" node
-    AddPointer(FrameIndex, PointerIndex, InstructionAddress),
-    RemovePointer(FrameIndex, PointerIndex),
+    AddFrame(GraphFrame),
+    AddPointer(FrameId, PointerId, InstructionAddress),
+    RemovePointer(FrameId, PointerId),
+    ReturnOutputs {
+        frame_id: FrameId,
+        pointer_id: PointerId,
+        values: Vec<Value>,
+    },
 }
 
 #[cfg(test)]

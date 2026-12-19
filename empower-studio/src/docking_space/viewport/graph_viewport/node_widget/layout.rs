@@ -16,12 +16,14 @@ pub const EDIT_WIDTH: f32 = 120.0;
 pub const PORT_SPACING: f32 = GRID_SPACING * 2.0;
 pub const SETTING_ROW_HEIGHT: f32 = GRID_SPACING * 2.0;
 pub const PADDING: f32 = 20.0;
+pub const PORT_LIST_ROW_WIDTH: f32 = 440.0;
 
 #[derive(Clone, Copy, Debug)]
 pub struct NodeLayout {
     pub size: egui::Vec2,
     pub title_height: f32,
     pub first_port_y: f32,
+    pub footer_height: f32,
 }
 
 fn grid_ceil(value: f32) -> f32 {
@@ -76,8 +78,15 @@ impl NodeLayout {
         let mut width =
             (title_size.x + PADDING * 2.0).max(input_width + output_width + GRID_SPACING);
         let settings = kind.settings();
-        let settings_height = settings.len() as f32 * SETTING_ROW_HEIGHT;
+        let mut settings_row_count = 0usize;
+        let mut has_port_list = false;
         for setting in settings {
+            if let SettingsKind::PortList { .. } = setting {
+                has_port_list = true;
+                width = width.max(PORT_LIST_ROW_WIDTH + PORT_LABEL_PADDING + PADDING);
+                continue;
+            }
+            settings_row_count += 1;
             let (label, control_width) = match setting {
                 SettingsKind::Text { label, value } => {
                     let value_width = (text_size(ui, value, 30.0).x + 24.0).clamp(140.0, 480.0);
@@ -99,6 +108,7 @@ impl NodeLayout {
                 }
                 SettingsKind::Asset { label, .. } => (label, ui.spacing().combo_width + 40.0),
                 SettingsKind::OpenGraph { .. } => ("", 200.0),
+                SettingsKind::PortList { .. } => unreachable!(),
             };
             let label_width = if label.is_empty() {
                 0.0
@@ -107,18 +117,29 @@ impl NodeLayout {
             };
             width = width.max(PADDING * 2.0 + label_width + control_width);
         }
+        let settings_height = settings_row_count as f32 * SETTING_ROW_HEIGHT;
+        let footer_height = if has_port_list {
+            SETTING_ROW_HEIGHT
+        } else {
+            0.0
+        };
         let first_port_y = title_height + settings_height + GRID_SPACING;
         let port_count = inputs.len().max(outputs.len());
         let height = if port_count == 0 {
-            title_height + settings_height + GRID_SPACING
+            title_height + settings_height + GRID_SPACING + footer_height
         } else {
-            first_port_y + (port_count - 1) as f32 * PORT_SPACING + GRID_SPACING
+            first_port_y + (port_count - 1) as f32 * PORT_SPACING + GRID_SPACING + footer_height
         };
         Self {
             size: egui::vec2(grid_ceil(width), grid_ceil(height)),
             title_height,
             first_port_y,
+            footer_height,
         }
+    }
+
+    pub fn footer_y(&self) -> f32 {
+        self.size.y - self.footer_height
     }
 
     pub fn port_offset(&self, direction: PortDirection, index: usize) -> egui::Vec2 {
@@ -139,7 +160,7 @@ impl NodeLayout {
 mod tests {
     use super::*;
     use empower_engine::node_graph::node::node_kind::{
-        BranchNode, FormulaNode, ListNode, ReadFileNode,
+        BranchNode, FormulaNode, InputsNode, ListNode, OutputsNode, ReadFileNode,
     };
 
     #[test]
@@ -147,11 +168,22 @@ mod tests {
         let context = egui::Context::default();
         let _ = context.run_ui(egui::RawInput::default(), |root_ui| {
             egui::CentralPanel::default().show_inside(root_ui, |ui| {
+                let mut populated_inputs = InputsNode::new();
+                populated_inputs.add_data_port("imu", ValueType::single(BaseType::Float));
+                populated_inputs.add_data_port("target", ValueType::single(BaseType::Float));
+
+                let mut populated_outputs = OutputsNode::new();
+                populated_outputs.add_data_port("cmd", ValueType::single(BaseType::Float));
+
                 let mut kinds: Vec<Box<dyn NodeKind>> = vec![
                     Box::new(BranchNode),
                     Box::new(ListNode::new()),
                     Box::new(ReadFileNode::asset(None)),
                     Box::new(FormulaNode::from_expression("sin(x * freq) * amp")),
+                    Box::new(InputsNode::new()),
+                    Box::new(populated_inputs),
+                    Box::new(OutputsNode::new()),
+                    Box::new(populated_outputs),
                 ];
                 for kind in &mut kinds {
                     let title = kind.name().to_owned();

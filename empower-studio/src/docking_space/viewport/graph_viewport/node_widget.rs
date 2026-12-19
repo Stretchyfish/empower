@@ -3,7 +3,7 @@ use std::collections::{HashMap, VecDeque};
 use crate::docking_space::viewport::graph_viewport::area_select::AreaSelect;
 use empower_engine::{
     assets::{AssetId, AssetMeta},
-    node_graph::{NodeGraph, NodeGraphKey, Port},
+    node_graph::{NodeGraph, NodeGraphKey, Port, node::SettingsKind, port::PortDirection},
 };
 
 use super::GraphViewportAction;
@@ -48,10 +48,30 @@ pub fn show(
         developer_mode,
     );
 
+    let inline_port_list_range: Option<(PortDirection, usize, usize)> = node
+        .kind
+        .settings()
+        .into_iter()
+        .find_map(|setting| match setting {
+            SettingsKind::PortList {
+                direction,
+                port_start_index,
+                ports,
+                ..
+            } => Some((direction, port_start_index, ports.len())),
+            _ => None,
+        });
+
     let node = node_graph.nodes.get(node_key).unwrap();
     let node_position = node.position;
 
     for (input_port_index, input_port_key) in node.input_port_keys.iter().enumerate() {
+        let hide_label_and_editor =
+            inline_port_list_range.is_some_and(|(direction, start, len)| {
+                direction == PortDirection::Input
+                    && input_port_index >= start
+                    && input_port_index < start + len
+            });
         let input_port = node_graph.ports.get(input_port_key).unwrap();
         let connected_output_port = node_graph
             .connections_in
@@ -70,6 +90,7 @@ pub fn show(
             &port_has_connection,
             connected_value_type,
             active_drag_port,
+            hide_label_and_editor,
             &String::from(graph_viewport_title),
             graph_viewport_actions,
             layout,
@@ -80,6 +101,13 @@ pub fn show(
     }
 
     for (output_port_index, output_port_key) in node.output_port_keys.iter().enumerate() {
+        let hide_label_and_editor =
+            inline_port_list_range.is_some_and(|(direction, start, len)| {
+                direction == PortDirection::Output
+                    && output_port_index >= start
+                    && output_port_index < start + len
+            });
+
         let output_port = node_graph.ports.get(output_port_key).unwrap();
         node_widget_ports::show(
             ui,
@@ -90,6 +118,7 @@ pub fn show(
             &false,
             None,
             active_drag_port,
+            hide_label_and_editor,
             &String::from(graph_viewport_title),
             graph_viewport_actions,
             layout,

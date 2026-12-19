@@ -16,7 +16,13 @@ pub fn show(ui: &mut egui::Ui, studio_context: &mut StudioContext) {
             .assets
             .meta
             .iter()
-            .filter(|(_, m)| m.kind == AssetKind::NodeGraph)
+            .filter(|(id, m)| {
+                m.kind == AssetKind::NodeGraph
+                    && project
+                        .assets
+                        .get_node_graph(id)
+                        .is_some_and(|graph| graph.is_entry_graph())
+            })
             .map(|(k, m)| (k, m.name.clone()))
             .collect();
         let current_start_graph_name = project

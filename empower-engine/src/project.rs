@@ -1,4 +1,7 @@
-use crate::assets::{ASSET_FOLDER_ASSET_ID, AssetId, AssetKind, Assets};
+use crate::{
+    assets::{ASSET_FOLDER_ASSET_ID, AssetId, Assets},
+    node_graph::{NodeGraphKey, node::node_kind::SubGraphNode},
+};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -34,11 +37,8 @@ impl Project {
     pub fn with_name(name: &str) -> Self {
         let default_project_name = name.to_string();
         let mut assets = Assets::new(&default_project_name);
-        let entry_graph_asset_id = assets.create_asset(
-            Some(ASSET_FOLDER_ASSET_ID),
-            AssetKind::NodeGraph,
-            "entry_graph",
-        );
+        let entry_graph_asset_id =
+            assets.create_entry_graph(Some(ASSET_FOLDER_ASSET_ID), "entry_graph");
 
         Self {
             name: default_project_name,
@@ -209,6 +209,48 @@ impl Project {
         project.state = ProjectState::Saved(project_location.to_path_buf());
 
         Ok(project)
+    }
+
+    pub fn sync_subgraph_nodes(&mut self, changed_graph_id: AssetId) -> Vec<NodeGraphKey> {
+        let Some(target_graph) = self.assets.get_node_graph(&changed_graph_id).cloned() else {
+            return Vec::new();
+        };
+
+        let mut invalidated_port_keys = Vec::new();
+
+        for (graph_id, graph) in &mut self.assets.loaded_assets.loaded_node_graphs {
+            if *graph_id == changed_graph_id {
+                continue;
+            }
+
+            let matching_node_keys: Vec<NodeGraphKey> = graph
+                .nodes
+                .iter()
+                .filter_map(|(node_key, node)| {
+                    node.kind
+                        .as_any()
+                        .downcast_ref::<SubGraphNode>()
+                        .filter(|sub_graph| sub_graph.graph_asset_id == Some(changed_graph_id))
+                        .map(|_| *node_key)
+                })
+                .collect();
+
+            for node_key in matching_node_keys {
+                let updated_node = SubGraphNode::from(changed_graph_id, &target_graph);
+                if let Some(node) = graph.nodes.get_mut(&node_key) {
+                    if let Some(sub_graph_node) =
+                        node.kind.as_any_mut().downcast_mut::<SubGraphNode>()
+                    {
+                        *sub_graph_node = updated_node;
+                    }
+                    invalidated_port_keys.extend(node.input_port_keys.iter().copied());
+                    invalidated_port_keys.extend(node.output_port_keys.iter().copied());
+                }
+                graph.refresh_node(&node_key);
+            }
+        }
+
+        invalidated_port_keys
     }
 }
 

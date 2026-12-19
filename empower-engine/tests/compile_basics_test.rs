@@ -235,7 +235,11 @@ fn test_subgraph_compile() {
 
     assert_eq!(
         compiled_entry_graph.instructions[0],
-        Instruction::CallGraph(function_graph_id)
+        Instruction::CallGraph {
+            graph_id: function_graph_id,
+            input_registers: Vec::new(),
+            output_registers: Vec::new(),
+        }
     );
     assert_eq!(compiled_entry_graph.instructions[1], Instruction::Return);
 

@@ -11,7 +11,7 @@ use empower_engine::{
         NodeGraph, NodeGraphKey, Port,
         node::{
             NodeKind,
-            node_kind::{ImageNode, SubGraphNode},
+            node_kind::{ImageNode, InputsNode, OutputsNode, SubGraphNode},
         },
         port::{PortDirection, PortKind},
     },
@@ -667,6 +667,21 @@ impl GraphViewport {
             }
         }
 
+        let is_interface_node = {
+            let graph = project.assets.get_node_graph(&self.graph_asset_id).unwrap();
+            graph.nodes.get(&node_key).is_some_and(|node| {
+                node.kind.as_any().is::<InputsNode>() || node.kind.as_any().is::<OutputsNode>()
+            })
+        };
+
+        if is_interface_node {
+            let invalidated_ports = project.sync_subgraph_nodes(self.graph_asset_id);
+            for port_key in invalidated_ports {
+                cache.session.cached_port_positions.remove(&port_key);
+                cache.session.cached_editable_port_value.remove(&port_key);
+            }
+        }
+
         project.assets.modified_assets.insert(self.graph_asset_id);
     }
 
@@ -830,6 +845,9 @@ impl GraphViewport {
                         .unwrap();
 
                     for node_key in &selected_nodes_copy {
+                        if graph.is_protected_node(node_key) {
+                            continue;
+                        }
                         let new_node_key = graph.create_node_copy(node_key);
                         self.selected_nodes.insert(new_node_key);
                     }

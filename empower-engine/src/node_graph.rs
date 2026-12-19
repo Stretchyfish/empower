@@ -15,7 +15,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     node_graph::{
-        node::{NodeKind, node_kind::StartNode},
+        node::{
+            NodeKind,
+            node_kind::{InputsNode, OutputsNode, StartNode},
+        },
         port::{PortDefinition, PortDirection},
     },
     value::Value,
@@ -66,6 +69,40 @@ impl NodeGraph {
     pub fn new_entry_graph() -> Self // @TODO, this function could probably be removed
     {
         NodeGraph::new("entry_graph")
+    }
+
+    pub fn new_sub_graph(name: &str) -> Self {
+        let mut node_graph = Self {
+            name: name.to_string(),
+            start_node_key: 1,
+            end_node_key: None,
+
+            nodes: HashMap::new(),
+            ports: HashMap::new(),
+
+            connections_out: HashMap::new(),
+            connections_in: HashMap::new(),
+        };
+
+        let inputs_handle =
+            node_graph.add_node(InputsNode::new(), Some(egui::pos2(-1480.0, -120.0)));
+        let outputs_handle =
+            node_graph.add_node(OutputsNode::new(), Some(egui::pos2(960.0, -120.0)));
+
+        node_graph.start_node_key = inputs_handle.node_key;
+        node_graph.end_node_key = Some(outputs_handle.node_key);
+
+        node_graph
+    }
+
+    pub fn is_entry_graph(&self) -> bool {
+        self.nodes
+            .get(&self.start_node_key)
+            .is_some_and(|node| node.kind.as_any().is::<StartNode>())
+    }
+
+    pub fn is_protected_node(&self, node_key: &NodeGraphKey) -> bool {
+        *node_key == self.start_node_key || self.end_node_key == Some(*node_key)
     }
 
     pub fn add_node<T: NodeKind + 'static>(
@@ -285,6 +322,10 @@ impl NodeGraph {
     }
 
     pub fn remove_node(&mut self, node_key: &NodeGraphKey) -> bool {
+        if self.is_protected_node(node_key) || !self.nodes.contains_key(node_key) {
+            return false;
+        }
+
         let (input_port_keys, output_port_keys) = {
             let node = self.nodes.get(node_key).unwrap();
             (node.input_port_keys.clone(), node.output_port_keys.clone())

@@ -98,6 +98,20 @@ pub struct CompileResult {
 }
 
 pub fn compile(project: &mut Project, settings: &CompileSettings) -> Result<CompileResult, String> {
+    let Some(entry_graph) = project.assets.get_node_graph(&project.entry_graph) else {
+        return Err(format!(
+            "Entry graph '{}' was not found",
+            project.entry_graph
+        ));
+    };
+
+    if !entry_graph.is_entry_graph() {
+        return Err(format!(
+            "Entry graph '{}' must start with a start node",
+            entry_graph.name
+        ));
+    }
+
     let mut ctx = CompilerContext::new_with_graph_to_compile(project.entry_graph, settings.traced);
 
     loop {
@@ -153,11 +167,15 @@ pub fn compile_graph(
 
     ctx.add_more_graphs_to_build(&compiled_graph_context.additional_graphs_to_compile);
 
+    let input_registers = collect_graph_input_registers(&compiled_graph_context, node_graph);
+
     let (compiled_graph, trace) = (
-        CompiledGraph::from(
-            compiled_graph_context.register_size,
-            compiled_graph_context.instructions,
-        ),
+        CompiledGraph {
+            register_size: compiled_graph_context.register_size,
+            instructions: compiled_graph_context.instructions,
+            input_registers,
+            default_registers: compiled_graph_context.default_registers,
+        },
         compiled_graph_context.trace,
     );
 
@@ -420,10 +438,51 @@ fn check_if_node_needs_another_node_compiled_first(
 
         let output_port = node_graph.ports.get(connected_output_port_key).unwrap();
 
+        if is_execution_node(node_graph, &output_port.node_key) {
+            continue;
+        }
+
         return Some(output_port.node_key);
     }
 
     None
+}
+
+fn is_execution_node(node_graph: &NodeGraph, node_key: &NodeGraphKey) -> bool {
+    let Some(node) = node_graph.nodes.get(node_key) else {
+        return false;
+    };
+
+    node.input_port_keys
+        .iter()
+        .chain(node.output_port_keys.iter())
+        .any(|port_key| {
+            node_graph
+                .ports
+                .get(port_key)
+                .is_some_and(|port| port.kind == PortKind::Execution)
+        })
+}
+
+fn collect_graph_input_registers(
+    ctx: &CompiledGraphContext,
+    node_graph: &NodeGraph,
+) -> Vec<RegisterAddress> {
+    let Some(start_node) = node_graph.nodes.get(&node_graph.start_node_key) else {
+        return Vec::new();
+    };
+
+    start_node
+        .output_port_keys
+        .iter()
+        .filter_map(|port_key| {
+            let port = node_graph.ports.get(port_key)?;
+            if port.kind != PortKind::Data {
+                return None;
+            }
+            ctx.allocated_ports.get(port_key).copied()
+        })
+        .collect()
 }
 
 fn allocate_input_port_registers(
@@ -481,11 +540,39 @@ fn allocate_input_port_registers(
 
         let value_type = connected_output_port.resolved_connection_type(port);
 
-        let already_allocate_register_address =
-            ctx.allocated_ports.get(connected_output_port_key).unwrap();
+        let register_address =
+            if let Some(&already_allocated) = ctx.allocated_ports.get(connected_output_port_key) {
+                already_allocated
+            } else {
+                // Pre-allocate an execution producer's output register so sample-on-trigger
+                // branches can read its latest value (falling back to its default before first tick).
+                let allocated = ctx.register_size;
+                ctx.allocated_ports
+                    .insert(*connected_output_port_key, allocated);
+                ctx.register_size += 1;
+                allocated
+            };
+
+        if is_execution_node(node_graph, &connected_output_port.node_key)
+            && connected_output_port.node_key != node_graph.start_node_key
+            && !ctx
+                .default_registers
+                .iter()
+                .any(|(register, _)| *register == register_address)
+            && let Some(default_value) = connected_output_port.value.clone().or_else(|| {
+                connected_output_port
+                    .compatible_types
+                    .first()
+                    .copied()
+                    .map(crate::value::ValueType::default_value)
+            })
+        {
+            ctx.default_registers
+                .push((register_address, default_value));
+        }
 
         compiled_inputs.push(CompiledInput {
-            register: *already_allocate_register_address,
+            register: register_address,
             value_type,
             is_connected: true,
         });
@@ -508,10 +595,16 @@ fn allocate_output_port_registers(
             port::PortKind::Data => {}
         }
 
-        ctx.allocated_ports.insert(port.key, ctx.register_size);
-        output_registers.push(ctx.register_size);
+        let register_address = if let Some(&existing) = ctx.allocated_ports.get(&port.key) {
+            existing
+        } else {
+            let allocated = ctx.register_size;
+            ctx.allocated_ports.insert(port.key, allocated);
+            ctx.register_size += 1;
+            allocated
+        };
 
-        ctx.register_size += 1;
+        output_registers.push(register_address);
     }
 
     output_registers
@@ -525,6 +618,7 @@ pub struct CompiledGraphContext {
 
     pub register_size: i32,
     pub instructions: Vec<Instruction>,
+    pub default_registers: Vec<(RegisterAddress, Value)>,
 
     pub additional_graphs_to_compile: Vec<AssetId>,
 
@@ -540,6 +634,7 @@ impl CompiledGraphContext {
 
             register_size: 0,
             instructions: Vec::new(),
+            default_registers: Vec::new(),
 
             additional_graphs_to_compile: Vec::new(),
 
@@ -599,6 +694,10 @@ impl CompiledGraphContext {
 pub struct CompiledGraph {
     pub register_size: i32,
     pub instructions: Vec<Instruction>,
+    #[serde(default)]
+    pub input_registers: Vec<RegisterAddress>,
+    #[serde(default)]
+    pub default_registers: Vec<(RegisterAddress, Value)>,
 }
 
 impl CompiledGraph {
@@ -606,6 +705,8 @@ impl CompiledGraph {
         Self {
             register_size: 0,
             instructions: Vec::new(),
+            input_registers: Vec::new(),
+            default_registers: Vec::new(),
         }
     }
 
@@ -613,6 +714,8 @@ impl CompiledGraph {
         Self {
             register_size,
             instructions,
+            input_registers: Vec::new(),
+            default_registers: Vec::new(),
         }
     }
 
@@ -620,6 +723,8 @@ impl CompiledGraph {
         Self {
             register_size: ctx.register_size,
             instructions: ctx.instructions,
+            input_registers: Vec::new(),
+            default_registers: ctx.default_registers,
         }
     }
 }
