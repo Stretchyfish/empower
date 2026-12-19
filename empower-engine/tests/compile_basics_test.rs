@@ -251,7 +251,10 @@ fn test_subgraph_compile() {
         compiled_function_graph.instructions[1],
         Instruction::Print(0)
     );
-    assert_eq!(compiled_function_graph.instructions[2], Instruction::Return);
+    assert_eq!(
+        compiled_function_graph.instructions[2],
+        Instruction::ReturnOutputs(Vec::new())
+    );
 }
 
 #[test]

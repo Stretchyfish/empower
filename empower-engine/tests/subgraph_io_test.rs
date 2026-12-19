@@ -97,12 +97,7 @@ fn sub_graph_passes_inputs_and_returns_outputs_downstream() {
         let outputs_handle = sub_graph.get_node_handle(outputs_key);
         let formula = sub_graph.add_node(FormulaNode::from_expression("x * gain + 1"), None);
 
-        sub_graph
-            .add_connection(
-                &inputs_handle.output_port_keys[0],
-                &outputs_handle.input_port_keys[0],
-            )
-            .unwrap();
+        // No execution wire to OutputsNode needed: OutputsNode triggers automatically on completion.
         sub_graph
             .add_connection(
                 &inputs_handle.output_port_keys[1],
@@ -118,7 +113,7 @@ fn sub_graph_passes_inputs_and_returns_outputs_downstream() {
         sub_graph
             .add_connection(
                 &formula.output_port_keys[0],
-                &outputs_handle.input_port_keys[1],
+                &outputs_handle.input_port_keys[0],
             )
             .unwrap();
 
@@ -197,13 +192,10 @@ fn sub_graph_executes_synchronously_inside_ranged_loop() {
         let formula = sub_graph.add_node(FormulaNode::from_expression("n * 2"), None);
 
         sub_graph
-            .add_connection(&inputs.output_port_keys[0], &outputs.input_port_keys[0])
-            .unwrap();
-        sub_graph
             .add_connection(&inputs.output_port_keys[1], &formula.input_port_keys[0])
             .unwrap();
         sub_graph
-            .add_connection(&formula.output_port_keys[0], &outputs.input_port_keys[1])
+            .add_connection(&formula.output_port_keys[0], &outputs.input_port_keys[0])
             .unwrap();
 
         SubGraphNode::from(double_graph_id, sub_graph)
@@ -286,9 +278,7 @@ fn forked_consumer_samples_execution_producer_without_recompiling_it() {
 
         let inputs = sub.get_node_handle(inputs_key);
         let outputs = sub.get_node_handle(outputs_key);
-        sub.add_connection(&inputs.output_port_keys[0], &outputs.input_port_keys[0])
-            .unwrap();
-        sub.add_connection(&inputs.output_port_keys[1], &outputs.input_port_keys[1])
+        sub.add_connection(&inputs.output_port_keys[1], &outputs.input_port_keys[0])
             .unwrap();
 
         SubGraphNode::from(echo_id, sub)
@@ -383,66 +373,105 @@ fn recursive_sub_graph_halts_with_call_depth_error() {
 }
 
 #[test]
-fn sub_graph_branch_skipping_outputs_does_not_trigger_downstream() {
-    let mut project = Project::new();
-    let gated_id = project
-        .assets
-        .create_asset(None, AssetKind::NodeGraph, "gated")
-        .unwrap();
-
-    let sub_node = {
-        let sub = project.assets.get_node_graph_mut(&gated_id).unwrap();
-        let inputs_key = sub.start_node_key;
-        let outputs_key = sub.end_node_key.unwrap();
-
-        sub.nodes
-            .get_mut(&inputs_key)
-            .unwrap()
-            .kind
-            .as_any_mut()
-            .downcast_mut::<InputsNode>()
-            .unwrap()
-            .add_data_port("allow", ValueType::single(BaseType::Bool));
-        sub.refresh_node(&inputs_key);
-
-        let inputs = sub.get_node_handle(inputs_key);
-        let outputs = sub.get_node_handle(outputs_key);
-        let branch = sub.add_node(BranchNode, None);
-
-        sub.add_connection(&inputs.output_port_keys[0], &branch.input_port_keys[0])
-            .unwrap();
-        sub.add_connection(&inputs.output_port_keys[1], &branch.input_port_keys[1])
-            .unwrap();
-        // Only the true branch reaches OutputsNode.
-        sub.add_connection(&branch.output_port_keys[0], &outputs.input_port_keys[0])
-            .unwrap();
-
-        SubGraphNode::from(gated_id, sub)
-    };
-
-    {
-        let entry = project
+fn sub_graph_branch_with_shared_pure_data_node_returns_safely_on_both_paths() {
+    for allow_branch in [true, false] {
+        let mut project = Project::new();
+        let branched_id = project
             .assets
-            .get_node_graph_mut(&project.entry_graph)
+            .create_asset(None, AssetKind::NodeGraph, "branched_formula")
             .unwrap();
-        let start = entry.get_node_handle(entry.start_node_key);
-        let call = entry.add_node(sub_node, None);
-        let print = entry.add_node(PrintNode, None);
 
-        entry
-            .set_port_value(call.input_port_keys[1], Value::Bool(false))
+        let sub_node = {
+            let sub = project.assets.get_node_graph_mut(&branched_id).unwrap();
+            let inputs_key = sub.start_node_key;
+            let outputs_key = sub.end_node_key.unwrap();
+
+            let inputs_kind = sub
+                .nodes
+                .get_mut(&inputs_key)
+                .unwrap()
+                .kind
+                .as_any_mut()
+                .downcast_mut::<InputsNode>()
+                .unwrap();
+            inputs_kind.add_data_port("allow", ValueType::single(BaseType::Bool));
+            inputs_kind.add_data_port("x", ValueType::single(BaseType::Float));
+            sub.refresh_node(&inputs_key);
+
+            sub.nodes
+                .get_mut(&outputs_key)
+                .unwrap()
+                .kind
+                .as_any_mut()
+                .downcast_mut::<OutputsNode>()
+                .unwrap()
+                .add_data_port("doubled", ValueType::single(BaseType::Float));
+            sub.refresh_node(&outputs_key);
+
+            let inputs = sub.get_node_handle(inputs_key);
+            let outputs = sub.get_node_handle(outputs_key);
+            let branch = sub.add_node(BranchNode, None);
+            let formula = sub.add_node(FormulaNode::from_expression("x * 2"), None);
+            let branch_print = sub.add_node(PrintNode, None);
+
+            sub.add_connection(&inputs.output_port_keys[0], &branch.input_port_keys[0])
+                .unwrap();
+            sub.add_connection(&inputs.output_port_keys[1], &branch.input_port_keys[1])
+                .unwrap();
+            sub.add_connection(&inputs.output_port_keys[2], &formula.input_port_keys[0])
+                .unwrap();
+            // True branch pulls `formula` into `branch_print`, while false branch does nothing.
+            sub.add_connection(
+                &branch.output_port_keys[0],
+                &branch_print.input_port_keys[0],
+            )
             .unwrap();
-        entry
-            .add_connection(&start.output_port_keys[0], &call.input_port_keys[0])
+            sub.add_connection(
+                &formula.output_port_keys[0],
+                &branch_print.input_port_keys[1],
+            )
             .unwrap();
-        entry
-            .add_connection(&call.output_port_keys[0], &print.input_port_keys[0])
-            .unwrap();
+            // OutputsNode also reads `formula`; must still evaluate cleanly when false branch runs!
+            sub.add_connection(&formula.output_port_keys[0], &outputs.input_port_keys[0])
+                .unwrap();
+
+            SubGraphNode::from(branched_id, sub)
+        };
+
+        {
+            let entry = project
+                .assets
+                .get_node_graph_mut(&project.entry_graph)
+                .unwrap();
+            let start = entry.get_node_handle(entry.start_node_key);
+            let call = entry.add_node(sub_node, None);
+            let print = entry.add_node(PrintNode, None);
+
+            entry
+                .set_port_value(call.input_port_keys[1], Value::Bool(allow_branch))
+                .unwrap();
+            entry
+                .set_port_value(call.input_port_keys[2], Value::Float(7.0))
+                .unwrap();
+            entry
+                .add_connection(&start.output_port_keys[0], &call.input_port_keys[0])
+                .unwrap();
+            entry
+                .add_connection(&call.output_port_keys[0], &print.input_port_keys[0])
+                .unwrap();
+            entry
+                .add_connection(&call.output_port_keys[1], &print.input_port_keys[1])
+                .unwrap();
+        }
+
+        let (outputs, error) = run_project(&mut project);
+        assert!(error.is_none(), "failed when allow_branch={allow_branch}");
+        if allow_branch {
+            assert_eq!(outputs, vec!["14.0", "14.0"]);
+        } else {
+            assert_eq!(outputs, vec!["14.0"]);
+        }
     }
-
-    let (outputs, error) = run_project(&mut project);
-    assert!(error.is_none());
-    assert!(outputs.is_empty());
 }
 
 #[test]

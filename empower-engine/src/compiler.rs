@@ -163,7 +163,17 @@ pub fn compile_graph(
 
     compile_chain_result?;
 
-    compiled_graph_context.add_instruction(&node_graph.start_node_key, Instruction::Return);
+    if let Some(end_node_key) = node_graph.end_node_key {
+        compile_node_chain(
+            &mut compiled_graph_context,
+            assets,
+            node_graph,
+            &end_node_key,
+            &project.state,
+        )?;
+    } else {
+        compiled_graph_context.add_instruction(&node_graph.start_node_key, Instruction::Return);
+    }
 
     ctx.add_more_graphs_to_build(&compiled_graph_context.additional_graphs_to_compile);
 
@@ -228,18 +238,42 @@ fn compile_node_chain(
 
     let mut labels: HashMap<&'static str, InstructionAddress> = HashMap::new();
     let mut pending_jumps: HashMap<&'static str, Vec<InstructionAddress>> = HashMap::new();
+    let has_conditional_control_flow = node_compile_plan.steps.iter().any(|step| {
+        matches!(
+            step,
+            CompilePlanStep::JumpIfFalse(_, _) | CompilePlanStep::JumpIfTrue(_, _)
+        )
+    });
 
     for step in node_compile_plan.steps {
         match step {
             CompilePlanStep::Emit(instruction) => ctx.add_instruction(node_key, instruction),
-            CompilePlanStep::CompileFromOutput(port_index) => compile_nodes_connected_to_port(
-                ctx,
-                assets,
-                node_graph,
-                &node.output_port_keys[port_index],
-                node_key,
-                project_state,
-            )?,
+            CompilePlanStep::CompileFromOutput(port_index) => {
+                let pre_branch_ports = has_conditional_control_flow
+                    .then(|| ctx.allocated_ports.keys().copied().collect::<HashSet<_>>());
+
+                compile_nodes_connected_to_port(
+                    ctx,
+                    assets,
+                    node_graph,
+                    &node.output_port_keys[port_index],
+                    node_key,
+                    project_state,
+                )?;
+
+                // Pure data nodes compiled inside a conditional branch or 0-iteration loop
+                // do not dominate code after the branch/loop, so do not reuse their registers
+                // outside that scope.
+                if let Some(pre_branch_ports) = pre_branch_ports {
+                    ctx.allocated_ports.retain(|port_key, _| {
+                        pre_branch_ports.contains(port_key)
+                            || node_graph
+                                .ports
+                                .get(port_key)
+                                .is_some_and(|port| is_execution_node(node_graph, &port.node_key))
+                    });
+                }
+            }
             CompilePlanStep::QueueGraph(graph_id) => {
                 ctx.additional_graphs_to_compile.push(graph_id)
             }

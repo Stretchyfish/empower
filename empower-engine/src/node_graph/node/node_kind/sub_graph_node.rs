@@ -48,14 +48,20 @@ impl SubGraphNode {
             })
             .collect();
 
-        let end_node_input_definitions: Vec<PortDefinition> = end_node_input_ports
-            .iter()
-            .map(|i| {
-                let mut port_definition = i.to_port_definitions();
-                port_definition.direction = PortDirection::Output;
-                port_definition
-            })
-            .collect();
+        let mut end_node_input_definitions: Vec<PortDefinition> = Vec::new();
+        if graph.end_node_key.is_some() {
+            // Subgraphs always expose a completion trigger on SubGraphNode, fired automatically
+            // once the subgraph finishes executing and evaluates its OutputsNode.
+            end_node_input_definitions.push(PortDefinition::new_output_execution_port(""));
+        }
+        end_node_input_definitions.extend(end_node_input_ports.iter().filter_map(|port| {
+            if port.kind == crate::node_graph::port::PortKind::Execution {
+                return None;
+            }
+            let mut port_definition = port.to_port_definitions();
+            port_definition.direction = PortDirection::Output;
+            Some(port_definition)
+        }));
 
         Self {
             graph_asset_id: Some(graph_id),
