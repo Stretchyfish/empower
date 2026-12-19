@@ -124,37 +124,68 @@ impl NodeKind for SubGraphNode {
             ));
         };
 
-        let expected_input_count = target_graph
+        let expected_inputs: Vec<_> = target_graph
             .get_node_output_ports(target_graph.start_node_key)
-            .iter()
+            .into_iter()
             .filter(|port| port.kind == crate::node_graph::port::PortKind::Data)
-            .count();
-        if inputs.len() != expected_input_count {
+            .collect();
+        if inputs.len() != expected_inputs.len() {
             return Err(format!(
                 "SubGraph '{}' input port count mismatch: expected {}, got {}",
                 target_graph.name,
-                expected_input_count,
+                expected_inputs.len(),
                 inputs.len()
             ));
         }
 
-        let expected_output_count = target_graph
+        let cached_input_definitions: Vec<_> = self
+            .graph_start_node_output_port_definitions
+            .iter()
+            .filter(|port| port.kind == crate::node_graph::port::PortKind::Data)
+            .collect();
+        for (expected, cached) in expected_inputs.iter().zip(cached_input_definitions.iter()) {
+            if expected.compatible_types != cached.compatible_types {
+                return Err(format!(
+                    "SubGraph '{}' input port '{}' type mismatch with target graph",
+                    target_graph.name, expected.name
+                ));
+            }
+        }
+
+        let expected_outputs: Vec<_> = target_graph
             .end_node_key
             .map(|end_node_key| {
                 target_graph
                     .get_node_input_ports(end_node_key)
-                    .iter()
+                    .into_iter()
                     .filter(|port| port.kind == crate::node_graph::port::PortKind::Data)
-                    .count()
+                    .collect()
             })
-            .unwrap_or(0);
-        if output_register_addresses.len() != expected_output_count {
+            .unwrap_or_default();
+        if output_register_addresses.len() != expected_outputs.len() {
             return Err(format!(
                 "SubGraph '{}' output port count mismatch: expected {}, got {}",
                 target_graph.name,
-                expected_output_count,
+                expected_outputs.len(),
                 output_register_addresses.len()
             ));
+        }
+
+        let cached_output_definitions: Vec<_> = self
+            .graph_end_node_input_port_definitions
+            .iter()
+            .filter(|port| port.kind == crate::node_graph::port::PortKind::Data)
+            .collect();
+        for (expected, cached) in expected_outputs
+            .iter()
+            .zip(cached_output_definitions.iter())
+        {
+            if expected.compatible_types != cached.compatible_types {
+                return Err(format!(
+                    "SubGraph '{}' output port '{}' type mismatch with target graph",
+                    target_graph.name, expected.name
+                ));
+            }
         }
 
         let mut steps = vec![

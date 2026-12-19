@@ -35,19 +35,8 @@ pub fn show(
 ) {
     let node = node_graph.nodes.get_mut(node_key).unwrap();
 
-    node_widget_body::show(
-        ui,
-        node_key,
-        current_graph_id,
-        node,
-        graph_viewport_title,
-        graph_viewport_actions,
-        area_select,
-        layout,
-        asset_meta,
-        developer_mode,
-    );
-
+    // Capture the inline port-list range before `node_widget_body::show` so removing a port
+    // does not briefly flash the old pin's label/editor for a single frame prior to refresh.
     let inline_port_list_range: Option<(PortDirection, usize, usize)> = node
         .kind
         .settings()
@@ -61,6 +50,19 @@ pub fn show(
             } => Some((direction, port_start_index, ports.len())),
             _ => None,
         });
+
+    node_widget_body::show(
+        ui,
+        node_key,
+        current_graph_id,
+        node,
+        graph_viewport_title,
+        graph_viewport_actions,
+        area_select,
+        layout,
+        asset_meta,
+        developer_mode,
+    );
 
     let node = node_graph.nodes.get(node_key).unwrap();
     let node_position = node.position;

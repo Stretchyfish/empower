@@ -373,15 +373,6 @@ fn show_setting(
     }
 }
 
-const PORT_LIST_VALUE_TYPES: &[&str] = &[
-    "integer",
-    "float",
-    "bool",
-    "text",
-    "point2d",
-    "image",
-    "math_function",
-];
 const PORT_LIST_FONT_SIZE: f32 = 24.0;
 const PORT_LIST_CONTROL_HEIGHT: f32 = 40.0;
 const PORT_LIST_REMOVE_WIDTH: f32 = 40.0;
@@ -390,6 +381,42 @@ const PORT_LIST_REMOVE_STROKE: egui::Color32 = egui::Color32::from_rgb(132, 62, 
 const PORT_LIST_REMOVE_TEXT: egui::Color32 = egui::Color32::from_rgb(240, 190, 192);
 const PORT_LIST_TYPE_WIDTH: f32 = 150.0;
 const PORT_LIST_GAP: f32 = 10.0;
+
+fn port_list_row_rects(
+    direction: PortDirection,
+    row_left: f32,
+    row_top: f32,
+    name_width: f32,
+) -> (egui::Rect, egui::Rect, egui::Rect) {
+    let (remove_x, type_x, name_x) = match direction {
+        PortDirection::Output => {
+            let remove_x = row_left;
+            let type_x = remove_x + PORT_LIST_REMOVE_WIDTH + PORT_LIST_GAP;
+            let name_x = type_x + PORT_LIST_TYPE_WIDTH + PORT_LIST_GAP;
+            (remove_x, type_x, name_x)
+        }
+        PortDirection::Input => {
+            let name_x = row_left;
+            let type_x = name_x + name_width + PORT_LIST_GAP;
+            let remove_x = type_x + PORT_LIST_TYPE_WIDTH + PORT_LIST_GAP;
+            (remove_x, type_x, name_x)
+        }
+    };
+    (
+        egui::Rect::from_min_size(
+            egui::pos2(remove_x, row_top),
+            egui::vec2(PORT_LIST_REMOVE_WIDTH, PORT_LIST_CONTROL_HEIGHT),
+        ),
+        egui::Rect::from_min_size(
+            egui::pos2(type_x, row_top),
+            egui::vec2(PORT_LIST_TYPE_WIDTH, PORT_LIST_CONTROL_HEIGHT),
+        ),
+        egui::Rect::from_min_size(
+            egui::pos2(name_x, row_top),
+            egui::vec2(name_width, PORT_LIST_CONTROL_HEIGHT),
+        ),
+    )
+}
 
 #[allow(clippy::too_many_arguments)]
 fn show_port_list(
@@ -429,54 +456,15 @@ fn show_port_list(
                 .y;
         let row_top = pin_y - PORT_LIST_CONTROL_HEIGHT / 2.0;
 
-        let (remove_rect, type_rect, name_rect) = match direction {
-            PortDirection::Output => {
-                let remove_x = row_left;
-                let type_x = remove_x + PORT_LIST_REMOVE_WIDTH + PORT_LIST_GAP;
-                let name_x = type_x + PORT_LIST_TYPE_WIDTH + PORT_LIST_GAP;
-                (
-                    egui::Rect::from_min_size(
-                        egui::pos2(remove_x, row_top),
-                        egui::vec2(PORT_LIST_REMOVE_WIDTH, PORT_LIST_CONTROL_HEIGHT),
-                    ),
-                    egui::Rect::from_min_size(
-                        egui::pos2(type_x, row_top),
-                        egui::vec2(PORT_LIST_TYPE_WIDTH, PORT_LIST_CONTROL_HEIGHT),
-                    ),
-                    egui::Rect::from_min_size(
-                        egui::pos2(name_x, row_top),
-                        egui::vec2(name_width, PORT_LIST_CONTROL_HEIGHT),
-                    ),
-                )
-            }
-            PortDirection::Input => {
-                let name_x = row_left;
-                let type_x = name_x + name_width + PORT_LIST_GAP;
-                let remove_x = type_x + PORT_LIST_TYPE_WIDTH + PORT_LIST_GAP;
-                (
-                    egui::Rect::from_min_size(
-                        egui::pos2(remove_x, row_top),
-                        egui::vec2(PORT_LIST_REMOVE_WIDTH, PORT_LIST_CONTROL_HEIGHT),
-                    ),
-                    egui::Rect::from_min_size(
-                        egui::pos2(type_x, row_top),
-                        egui::vec2(PORT_LIST_TYPE_WIDTH, PORT_LIST_CONTROL_HEIGHT),
-                    ),
-                    egui::Rect::from_min_size(
-                        egui::pos2(name_x, row_top),
-                        egui::vec2(name_width, PORT_LIST_CONTROL_HEIGHT),
-                    ),
-                )
-            }
-        };
+        let (remove_rect, type_rect, name_rect) =
+            port_list_row_rects(direction, row_left, row_top, name_width);
 
-        let current_type = port_definition
+        let current_base_type = port_definition
             .compatible_types
             .first()
-            .copied()
-            .map(ValueType::type_string)
-            .unwrap_or_else(|| "integer".to_string());
-        let mut selected_type = current_type.clone();
+            .map(|value_type| value_type.base)
+            .unwrap_or(BaseType::Integer);
+        let mut selected_base_type = current_base_type;
         let combo_id = (
             graph_viewport_title,
             node_key,
@@ -501,7 +489,7 @@ fn show_port_list(
             remove_index = Some(port_list_index);
         }
 
-        show_port_type_combo(ui, type_rect, combo_id, &mut selected_type);
+        show_port_type_combo(ui, type_rect, combo_id, &mut selected_base_type);
 
         if ui
             .put(
@@ -515,10 +503,9 @@ fn show_port_list(
             changed = true;
         }
 
-        if selected_type != current_type
-            && let Some(base_type) = BaseType::from_type_name(&selected_type)
-        {
-            port_definition.compatible_types = vec![ValueType::single(base_type)];
+        if selected_base_type != current_base_type {
+            port_definition.compatible_types = vec![ValueType::single(selected_base_type)];
+            port_definition.default_value = None;
             changed = true;
         }
     }
@@ -570,7 +557,7 @@ fn show_port_type_combo(
     ui: &mut egui::Ui,
     rect: egui::Rect,
     id_salt: impl std::hash::Hash,
-    selected_type: &mut String,
+    selected_type: &mut BaseType,
 ) {
     let mut combo_ui = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(
         egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
@@ -586,10 +573,10 @@ fn show_port_type_combo(
     egui::ComboBox::from_id_salt(id_salt)
         .width(rect.width())
         .truncate()
-        .selected_text(selected_type.as_str())
+        .selected_text(selected_type.type_name())
         .show_ui(&mut combo_ui, |ui| {
-            for option in PORT_LIST_VALUE_TYPES {
-                ui.selectable_value(selected_type, (*option).to_string(), *option);
+            for &option in BaseType::ALL {
+                ui.selectable_value(selected_type, option, option.type_name());
             }
         });
 }

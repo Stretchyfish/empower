@@ -211,18 +211,14 @@ impl Project {
         Ok(project)
     }
 
-    pub fn sync_subgraph_nodes(&mut self, changed_graph_id: AssetId) -> Vec<NodeGraphKey> {
+    pub fn sync_subgraph_nodes(&mut self, changed_graph_id: AssetId) -> Vec<AssetId> {
         let Some(target_graph) = self.assets.get_node_graph(&changed_graph_id).cloned() else {
             return Vec::new();
         };
 
-        let mut invalidated_port_keys = Vec::new();
+        let mut updated_graph_ids = Vec::new();
 
         for (graph_id, graph) in &mut self.assets.loaded_assets.loaded_node_graphs {
-            if *graph_id == changed_graph_id {
-                continue;
-            }
-
             let matching_node_keys: Vec<NodeGraphKey> = graph
                 .nodes
                 .iter()
@@ -235,22 +231,29 @@ impl Project {
                 })
                 .collect();
 
+            if matching_node_keys.is_empty() {
+                continue;
+            }
+
             for node_key in matching_node_keys {
                 let updated_node = SubGraphNode::from(changed_graph_id, &target_graph);
-                if let Some(node) = graph.nodes.get_mut(&node_key) {
-                    if let Some(sub_graph_node) =
+                if let Some(node) = graph.nodes.get_mut(&node_key)
+                    && let Some(sub_graph_node) =
                         node.kind.as_any_mut().downcast_mut::<SubGraphNode>()
-                    {
-                        *sub_graph_node = updated_node;
-                    }
-                    invalidated_port_keys.extend(node.input_port_keys.iter().copied());
-                    invalidated_port_keys.extend(node.output_port_keys.iter().copied());
+                {
+                    *sub_graph_node = updated_node;
                 }
                 graph.refresh_node(&node_key);
             }
+
+            updated_graph_ids.push(*graph_id);
         }
 
-        invalidated_port_keys
+        for graph_id in &updated_graph_ids {
+            self.assets.modified_assets.insert(*graph_id);
+        }
+
+        updated_graph_ids
     }
 }
 

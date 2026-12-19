@@ -291,6 +291,7 @@ fn forked_consumer_samples_execution_producer_without_recompiling_it() {
             .unwrap();
         let start = entry.get_node_handle(entry.start_node_key);
         let producer_loop = entry.add_node(LoopNode::ranged(), None);
+        let loop_print = entry.add_node(PrintNode, None);
         let consumer_sub = entry.add_node(sub_graph_node, None);
         let print = entry.add_node(PrintNode, None);
 
@@ -303,12 +304,21 @@ fn forked_consumer_samples_execution_producer_without_recompiling_it() {
         entry
             .set_port_value(producer_loop.input_port_keys[3], Value::Integer(6))
             .unwrap();
+        entry
+            .set_port_value(loop_print.input_port_keys[1], Value::Text("tick".into()))
+            .unwrap();
 
         // Fork from StartNode to both producer_loop and consumer_sub.
         entry
             .add_connection(
                 &start.output_port_keys[0],
                 &producer_loop.input_port_keys[0],
+            )
+            .unwrap();
+        entry
+            .add_connection(
+                &producer_loop.output_port_keys[0],
+                &loop_print.input_port_keys[0],
             )
             .unwrap();
         entry
@@ -331,8 +341,18 @@ fn forked_consumer_samples_execution_producer_without_recompiling_it() {
 
     let (outputs, error) = run_project(&mut project);
     assert!(error.is_none());
-    assert_eq!(outputs.len(), 1);
-    assert!(outputs[0] == "0" || outputs[0] == "5");
+    let tick_count = outputs
+        .iter()
+        .filter(|line| line.as_str() == "tick")
+        .count();
+    let sampled_values: Vec<&str> = outputs
+        .iter()
+        .map(String::as_str)
+        .filter(|line| *line != "tick")
+        .collect();
+    assert_eq!(tick_count, 1);
+    assert_eq!(sampled_values.len(), 1);
+    assert!(sampled_values[0] == "0" || sampled_values[0] == "5");
 }
 
 #[test]
@@ -369,7 +389,15 @@ fn recursive_sub_graph_halts_with_call_depth_error() {
     }
 
     let (_, error) = run_project(&mut project);
-    assert!(matches!(error, Some(RuntimeErrorKind::Internal(_))));
+    match error {
+        Some(RuntimeErrorKind::Internal(message)) => {
+            assert!(
+                message.to_lowercase().contains("call depth"),
+                "expected call depth error, got: {message}"
+            );
+        }
+        other => panic!("expected call depth internal error, got: {other:?}"),
+    }
 }
 
 #[test]
@@ -534,7 +562,15 @@ fn sync_subgraph_nodes_updates_ports_and_preserves_valid_connections() {
         sub.refresh_node(&outputs_key);
     }
 
-    project.sync_subgraph_nodes(sub_id);
+    project.assets.modified_assets.clear();
+    let updated_graphs = project.sync_subgraph_nodes(sub_id);
+    assert_eq!(updated_graphs, vec![project.entry_graph]);
+    assert!(
+        project
+            .assets
+            .modified_assets
+            .contains(&project.entry_graph)
+    );
 
     let entry = project.assets.get_node_graph(&project.entry_graph).unwrap();
     let synced_node = &entry.nodes[&sub_node_key];
@@ -699,7 +735,15 @@ fn renaming_interface_ports_preserves_internal_and_external_connections() {
         sub.refresh_node(&outputs_key);
     }
 
-    project.sync_subgraph_nodes(sub_id);
+    project.assets.modified_assets.clear();
+    let updated_graphs = project.sync_subgraph_nodes(sub_id);
+    assert_eq!(updated_graphs, vec![project.entry_graph]);
+    assert!(
+        project
+            .assets
+            .modified_assets
+            .contains(&project.entry_graph)
+    );
 
     // Internal connections and renamed port names are preserved.
     let sub = project.assets.get_node_graph(&sub_id).unwrap();
@@ -728,4 +772,259 @@ fn renaming_interface_ports_preserves_internal_and_external_connections() {
     let (outputs, error) = run_project(&mut project);
     assert!(error.is_none());
     assert_eq!(outputs, vec!["10.0"]);
+}
+
+#[test]
+fn duplicate_port_name_rename_preserves_both_wires() {
+    let mut graph = NodeGraph::new_sub_graph("dup_rename");
+    let inputs_key = graph.start_node_key;
+    {
+        let inputs_kind = graph
+            .nodes
+            .get_mut(&inputs_key)
+            .unwrap()
+            .kind
+            .as_any_mut()
+            .downcast_mut::<InputsNode>()
+            .unwrap();
+        inputs_kind.add_data_port("x", ValueType::single(BaseType::Float));
+        inputs_kind.add_data_port("x", ValueType::single(BaseType::Float));
+    }
+    graph.refresh_node(&inputs_key);
+
+    let inputs = graph.get_node_handle(inputs_key);
+    let port_1 = inputs.output_port_keys[1];
+    let port_2 = inputs.output_port_keys[2];
+    let formula = graph.add_node(FormulaNode::from_expression("a + b"), None);
+    graph
+        .add_connection(&port_1, &formula.input_port_keys[0])
+        .unwrap();
+    graph
+        .add_connection(&port_2, &formula.input_port_keys[1])
+        .unwrap();
+
+    // Rename slot 1 (`x` -> `y`) while slot 2 keeps name `x`.
+    graph
+        .nodes
+        .get_mut(&inputs_key)
+        .unwrap()
+        .kind
+        .as_any_mut()
+        .downcast_mut::<InputsNode>()
+        .unwrap()
+        .ports[0]
+        .name = "y".to_string();
+    graph.refresh_node(&inputs_key);
+
+    let updated = &graph.nodes[&inputs_key].output_port_keys;
+    assert_eq!(updated[1], port_1);
+    assert_eq!(updated[2], port_2);
+    assert_eq!(graph.ports[&port_1].name, "y");
+    assert_eq!(graph.ports[&port_2].name, "x");
+    assert_eq!(
+        graph.connections_in.get(&formula.input_port_keys[0]),
+        Some(&port_1)
+    );
+    assert_eq!(
+        graph.connections_in.get(&formula.input_port_keys[1]),
+        Some(&port_2)
+    );
+}
+
+#[test]
+fn sub_graph_compile_rejects_stale_port_type_mismatch() {
+    let mut project = Project::new();
+    let sub_id = project
+        .assets
+        .create_asset(None, AssetKind::NodeGraph, "typed_sub")
+        .unwrap();
+
+    let stale_sub_node = {
+        let sub = project.assets.get_node_graph_mut(&sub_id).unwrap();
+        let inputs_key = sub.start_node_key;
+        sub.nodes
+            .get_mut(&inputs_key)
+            .unwrap()
+            .kind
+            .as_any_mut()
+            .downcast_mut::<InputsNode>()
+            .unwrap()
+            .add_data_port("x", ValueType::single(BaseType::Integer));
+        sub.refresh_node(&inputs_key);
+        SubGraphNode::from(sub_id, sub)
+    };
+
+    // Mutate target subgraph port type to Text without syncing caller.
+    {
+        let sub = project.assets.get_node_graph_mut(&sub_id).unwrap();
+        let inputs_key = sub.start_node_key;
+        sub.nodes
+            .get_mut(&inputs_key)
+            .unwrap()
+            .kind
+            .as_any_mut()
+            .downcast_mut::<InputsNode>()
+            .unwrap()
+            .ports[0]
+            .compatible_types = vec![ValueType::single(BaseType::Text)];
+        sub.refresh_node(&inputs_key);
+    }
+
+    {
+        let entry = project
+            .assets
+            .get_node_graph_mut(&project.entry_graph)
+            .unwrap();
+        let start = entry.get_node_handle(entry.start_node_key);
+        let call = entry.add_node(stale_sub_node, None);
+        entry
+            .add_connection(&start.output_port_keys[0], &call.input_port_keys[0])
+            .unwrap();
+    }
+
+    let result = compile(&mut project, &CompileSettings::new());
+    assert!(result.is_err());
+    assert!(result.err().unwrap().contains("type mismatch"));
+}
+
+#[test]
+fn zero_iteration_loop_with_shared_pure_data_node_returns_safely() {
+    let mut project = Project::new();
+    let sub_id = project
+        .assets
+        .create_asset(None, AssetKind::NodeGraph, "zero_loop_sub")
+        .unwrap();
+
+    let sub_node = {
+        let sub = project.assets.get_node_graph_mut(&sub_id).unwrap();
+        let inputs_key = sub.start_node_key;
+        let outputs_key = sub.end_node_key.unwrap();
+
+        sub.nodes
+            .get_mut(&inputs_key)
+            .unwrap()
+            .kind
+            .as_any_mut()
+            .downcast_mut::<InputsNode>()
+            .unwrap()
+            .add_data_port("x", ValueType::single(BaseType::Float));
+        sub.refresh_node(&inputs_key);
+
+        sub.nodes
+            .get_mut(&outputs_key)
+            .unwrap()
+            .kind
+            .as_any_mut()
+            .downcast_mut::<OutputsNode>()
+            .unwrap()
+            .add_data_port("out", ValueType::single(BaseType::Float));
+        sub.refresh_node(&outputs_key);
+
+        let inputs = sub.get_node_handle(inputs_key);
+        let outputs = sub.get_node_handle(outputs_key);
+        let loop_node = sub.add_node(LoopNode::ranged(), None);
+        let formula = sub.add_node(FormulaNode::from_expression("x + 3"), None);
+        let print = sub.add_node(PrintNode, None);
+
+        // 0 iterations: start == stop
+        sub.set_port_value(loop_node.input_port_keys[1], Value::Integer(0))
+            .unwrap();
+        sub.set_port_value(loop_node.input_port_keys[2], Value::Integer(1))
+            .unwrap();
+        sub.set_port_value(loop_node.input_port_keys[3], Value::Integer(0))
+            .unwrap();
+
+        sub.add_connection(&inputs.output_port_keys[0], &loop_node.input_port_keys[0])
+            .unwrap();
+        sub.add_connection(&inputs.output_port_keys[1], &formula.input_port_keys[0])
+            .unwrap();
+        sub.add_connection(&loop_node.output_port_keys[0], &print.input_port_keys[0])
+            .unwrap();
+        sub.add_connection(&formula.output_port_keys[0], &print.input_port_keys[1])
+            .unwrap();
+        sub.add_connection(&formula.output_port_keys[0], &outputs.input_port_keys[0])
+            .unwrap();
+
+        SubGraphNode::from(sub_id, sub)
+    };
+
+    {
+        let entry = project
+            .assets
+            .get_node_graph_mut(&project.entry_graph)
+            .unwrap();
+        let start = entry.get_node_handle(entry.start_node_key);
+        let call = entry.add_node(sub_node, None);
+        let print = entry.add_node(PrintNode, None);
+
+        entry
+            .set_port_value(call.input_port_keys[1], Value::Float(9.0))
+            .unwrap();
+        entry
+            .add_connection(&start.output_port_keys[0], &call.input_port_keys[0])
+            .unwrap();
+        entry
+            .add_connection(&call.output_port_keys[0], &print.input_port_keys[0])
+            .unwrap();
+        entry
+            .add_connection(&call.output_port_keys[1], &print.input_port_keys[1])
+            .unwrap();
+    }
+
+    let (outputs, error) = run_project(&mut project);
+    assert!(error.is_none());
+    assert_eq!(outputs, vec!["12.0"]);
+}
+
+#[test]
+fn calling_legacy_graph_without_end_node_resumes_caller() {
+    let mut project = Project::new();
+    let legacy_id = project
+        .assets
+        .create_entry_graph(None, "legacy_sub")
+        .unwrap();
+
+    let sub_node = {
+        let legacy = project.assets.get_node_graph_mut(&legacy_id).unwrap();
+        assert!(legacy.end_node_key.is_none());
+        let start = legacy.get_node_handle(legacy.start_node_key);
+        let print = legacy.add_node(PrintNode, None);
+        legacy
+            .set_port_value(print.input_port_keys[1], Value::Text("inside".to_string()))
+            .unwrap();
+        legacy
+            .add_connection(&start.output_port_keys[0], &print.input_port_keys[0])
+            .unwrap();
+        SubGraphNode::from(legacy_id, legacy)
+    };
+
+    {
+        let entry = project
+            .assets
+            .get_node_graph_mut(&project.entry_graph)
+            .unwrap();
+        let start = entry.get_node_handle(entry.start_node_key);
+        let loop_node = entry.add_node(LoopNode::ranged(), None);
+        let call = entry.add_node(sub_node, None);
+
+        entry
+            .set_port_value(loop_node.input_port_keys[1], Value::Integer(0))
+            .unwrap();
+        entry
+            .set_port_value(loop_node.input_port_keys[2], Value::Integer(1))
+            .unwrap();
+        entry
+            .set_port_value(loop_node.input_port_keys[3], Value::Integer(2))
+            .unwrap();
+        entry
+            .add_connection(&start.output_port_keys[0], &loop_node.input_port_keys[0])
+            .unwrap();
+        entry
+            .add_connection(&loop_node.output_port_keys[0], &call.input_port_keys[0])
+            .unwrap();
+    }
+
+    let (outputs, error) = run_project(&mut project);
+    assert!(error.is_none());
+    assert_eq!(outputs, vec!["inside", "inside"]);
 }

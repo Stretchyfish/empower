@@ -160,7 +160,7 @@ impl NodeLayout {
 mod tests {
     use super::*;
     use empower_engine::node_graph::node::node_kind::{
-        BranchNode, FormulaNode, InputsNode, ListNode, OutputsNode, ReadFileNode,
+        BranchNode, FormulaNode, InputsNode, ListNode, OutputsNode, ReadFileNode, SubGraphNode,
     };
 
     #[test]
@@ -184,6 +184,7 @@ mod tests {
                     Box::new(populated_inputs),
                     Box::new(OutputsNode::new()),
                     Box::new(populated_outputs),
+                    Box::new(SubGraphNode::new()),
                 ];
                 for kind in &mut kinds {
                     let title = kind.name().to_owned();
@@ -200,7 +201,7 @@ mod tests {
                             assert_eq!(offset.x % GRID_SPACING, 0.0);
                             assert_eq!(offset.y % GRID_SPACING, 0.0);
                             assert!(offset.y > layout.title_height);
-                            assert!(offset.y < layout.size.y);
+                            assert!(offset.y < layout.footer_y());
                         }
                     }
                 }
