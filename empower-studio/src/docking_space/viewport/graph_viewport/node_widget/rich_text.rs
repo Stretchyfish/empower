@@ -1,6 +1,6 @@
 use empower_engine::{
     compiler::formula::{FormulaFunction, is_builtin_constant_name, parse_formula_input},
-    node_graph::node::RichTextMode,
+    node_graph::node::{RichTextMode, node_kind::NumberNode},
 };
 
 const FONT_SIZE: f32 = 30.0;
@@ -29,6 +29,7 @@ pub fn show_rich_text_edit(
     let validation_error = match mode {
         RichTextMode::Plain => None,
         RichTextMode::Math => parse_formula_input(value).err(),
+        RichTextMode::Number => NumberNode::parse_literal(value).err(),
     };
     let has_error = validation_error.is_some();
     let is_focused = ui.memory(|memory| memory.has_focus(edit_id));
@@ -50,8 +51,14 @@ pub fn show_rich_text_edit(
         .font(egui::FontId::proportional(FONT_SIZE))
         .layouter(&mut layouter);
 
-    if mode == RichTextMode::Math {
-        text_edit = text_edit.hint_text("a + b  or  f(x) = sin(x)");
+    match mode {
+        RichTextMode::Math => {
+            text_edit = text_edit.hint_text("a + b  or  f(x) = sin(x)");
+        }
+        RichTextMode::Number => {
+            text_edit = text_edit.hint_text("0 or 3.14");
+        }
+        RichTextMode::Plain => {}
     }
 
     let response = ui.add_sized([width, BOX_HEIGHT], text_edit);
@@ -121,6 +128,11 @@ fn build_editing_layout_job(
         let mut format = egui::TextFormat::simple(font_id, ERROR_COLOR);
         format.underline = egui::Stroke::new(1.5_f32, ERROR_COLOR);
         job.append(text, 0.0, format);
+        return job;
+    }
+
+    if mode == RichTextMode::Number {
+        job.append(text, 0.0, egui::TextFormat::simple(font_id, NUMBER_COLOR));
         return job;
     }
 

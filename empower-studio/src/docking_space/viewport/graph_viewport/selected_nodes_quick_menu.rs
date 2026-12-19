@@ -34,6 +34,7 @@ impl SelectedNodesQuickMenu {
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
+        viewport_name: &str,
         _: &HashSet<NodeGraphKey>,
         graph_viewport_actions: &mut VecDeque<GraphViewportAction>,
     ) {
@@ -44,6 +45,7 @@ impl SelectedNodesQuickMenu {
         let number_of_input_actions_when_starting = graph_viewport_actions.len();
 
         let node_selection_window = egui::Window::new("")
+            .id(egui::Id::new((viewport_name, "selected_nodes_quick_menu")))
             .current_pos(egui::Pos2 {
                 x: self.mouse_position_when_quick_menu_was_activated.x - 100.0,
                 y: self.mouse_position_when_quick_menu_was_activated.y - 15.0,

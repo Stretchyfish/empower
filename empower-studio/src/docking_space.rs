@@ -1,6 +1,9 @@
 use std::collections::HashMap;
 
-use crate::{studio_context::StudioContext, user_inputs::UserInputs};
+use crate::{
+    studio_context::{StudioContext, theme},
+    user_inputs::UserInputs,
+};
 
 pub mod viewport;
 pub use viewport::Viewport;
@@ -12,11 +15,7 @@ pub fn show(ui: &mut egui::Ui, studio_context: &mut StudioContext, user_inputs: 
         .frame(egui::Frame::central_panel(ui.style()).inner_margin(0.0))
         .show_inside(ui, |ui| {
             egui_dock::DockArea::new(&mut layout_mut.docking_state)
-                .style({
-                    let mut style = egui_dock::Style::from_egui(ui.style().as_ref());
-                    style.tab_bar.fill_tab_bar = true;
-                    style
-                })
+                .style(theme::dock_style(ui.style().as_ref()))
                 .show_close_buttons(true) // @TODO, add behavior here?
                 .show_add_popup(true)
                 .show_leaf_close_all_buttons(false)

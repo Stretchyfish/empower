@@ -27,6 +27,8 @@ mod logging;
 pub use logging::Log;
 pub use logging::LogLevel;
 
+pub mod theme;
+
 use crate::docking_space::Viewport;
 
 static CONFIG_DIRECTORY: Lazy<directories::ProjectDirs> = Lazy::new(|| {

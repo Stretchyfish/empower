@@ -148,34 +148,36 @@ impl ContentBrowserViewport {
         user_inputs: &UserInputs,
         actions: &mut Vec<ContentBrowserViewportAction>,
     ) {
-        egui::panel::CentralPanel::default().show_inside(ui, |ui| {
-            if self.quick_menu.is_some() {
-                self.show_quick_feature_window(
-                    ui,
-                    &self.quick_menu.unwrap(),
-                    studio_context,
-                    actions,
-                );
-            }
+        egui::panel::CentralPanel::default()
+            .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(0, 4)))
+            .show_inside(ui, |ui| {
+                if self.quick_menu.is_some() {
+                    self.show_quick_feature_window(
+                        ui,
+                        &self.quick_menu.unwrap(),
+                        studio_context,
+                        actions,
+                    );
+                }
 
-            let meta = &studio_context.get_project().assets.meta;
+                let meta = &studio_context.get_project().assets.meta;
 
-            // self.hovering_asset = None; // This will get set back to the actually hovered asset if the user is still hovering in show_asset
-            let mut hovered_asset = false;
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    for asset_meta in meta.values() {
-                        if asset_meta.parent == Some(self.current_directory) {
-                            self.show_asset(ui, asset_meta, &mut hovered_asset, actions);
+                // self.hovering_asset = None; // This will get set back to the actually hovered asset if the user is still hovering in show_asset
+                let mut hovered_asset = false;
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        for asset_meta in meta.values() {
+                            if asset_meta.parent == Some(self.current_directory) {
+                                self.show_asset(ui, asset_meta, &mut hovered_asset, actions);
+                            }
                         }
-                    }
+                    });
                 });
-            });
 
-            if self.hovered_asset.is_some() && !hovered_asset {
-                actions.push(ContentBrowserViewportAction::NoLongerHoveringAssets);
-            }
-        });
+                if self.hovered_asset.is_some() && !hovered_asset {
+                    actions.push(ContentBrowserViewportAction::NoLongerHoveringAssets);
+                }
+            });
 
         if !ui.max_rect().contains(user_inputs.mouse_position) {}
     }

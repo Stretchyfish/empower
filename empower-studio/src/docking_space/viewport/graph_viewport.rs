@@ -164,6 +164,7 @@ pub fn show(
     let node_graph = node_graph.unwrap();
     graph_viewport.selected_nodes_quick_menu.show(
         ui,
+        viewport_name,
         &graph_viewport.selected_nodes,
         &mut graph_viewport_actions,
     );
@@ -218,6 +219,7 @@ impl GraphViewport {
         }
 
         let mouse_is_inside_viewport = ui.ui_contains_pointer();
+        let viewport_rect = ui.max_rect();
 
         let cached_port_positions = &mut cache.session.cached_port_positions;
         let cached_editable_port_values = &mut cache.session.cached_editable_port_value;
@@ -229,8 +231,14 @@ impl GraphViewport {
             .show(ui, &mut scene_rect, |scene_ui| {
                 let mouse_scene_position =
                     self.screen_position_to_scene_position(&user_inputs.mouse_position, scene_ui);
-                self.node_picker
-                    .show(scene_ui, graph_viewport_actions, mouse_scene_position);
+                let picker_was_open = self.node_picker.is_open();
+                self.node_picker.show(
+                    scene_ui,
+                    viewport_name,
+                    viewport_rect,
+                    graph_viewport_actions,
+                    mouse_scene_position,
+                );
                 if matches!(
                     graph_viewport_actions.back(),
                     Some(GraphViewportAction::PickNode { .. })
@@ -423,7 +431,9 @@ impl GraphViewport {
                     mouse_scene_position - self.mouse_scene_position_last_frame;
                 self.mouse_scene_position_last_frame = mouse_scene_position;
 
-                self.process_canvas_background_user_inputs(user_inputs, graph_viewport_actions);
+                if !picker_was_open || user_inputs.clicked_secondary_mouse_button {
+                    self.process_canvas_background_user_inputs(user_inputs, graph_viewport_actions);
+                }
             });
 
         self.scene_rect = scene_rect;
@@ -511,16 +521,18 @@ impl GraphViewport {
         studio_context: &mut StudioContext,
         graph_viewport_actions: &mut VecDeque<GraphViewportAction>,
     ) {
-        if !self.node_picker.show && user_inputs.holding_ctrl && user_inputs.clicked_a {
-            self.node_picker.toggle_show(&user_inputs.mouse_position);
-        }
+        if !user_inputs.wants_keyboard_input {
+            if !self.node_picker.is_open()
+                && user_inputs.clicked_space
+                && !user_inputs.holding_ctrl
+                && !user_inputs.holding_alt
+            {
+                self.node_picker.open(user_inputs.mouse_position);
+            }
 
-        if self.node_picker.show && user_inputs.clicked_esp {
-            self.node_picker.show = false; // @TODO, maybe add a helper
-        }
-
-        if user_inputs.clicked_delete || user_inputs.clicked_backspace {
-            graph_viewport_actions.push_back(GraphViewportAction::DeleteSelectedNodes);
+            if user_inputs.clicked_delete || user_inputs.clicked_backspace {
+                graph_viewport_actions.push_back(GraphViewportAction::DeleteSelectedNodes);
+            }
         }
 
         let dragged_asset = studio_context.get_dragged_asset();
@@ -1074,5 +1086,49 @@ mod tests {
             dim_color(egui::Color32::from_rgb(26, 26, 26)),
             egui::Color32::from_rgb(26, 26, 26)
         );
+    }
+
+    #[test]
+    fn space_and_delete_hotkeys_respect_keyboard_input_focus() {
+        let mut studio_context = StudioContext::new_headless();
+        let entry_graph = studio_context.get_project().entry_graph;
+        let mut viewport = GraphViewport::new(entry_graph);
+        let mut actions = VecDeque::new();
+
+        // While a text field has keyboard focus, Space and Backspace/Delete must not fire canvas actions.
+        let typing_inputs = UserInputs {
+            mouse_position: egui::pos2(240.0, 180.0),
+            clicked_space: true,
+            clicked_backspace: true,
+            clicked_delete: true,
+            wants_keyboard_input: true,
+            ..Default::default()
+        };
+        viewport.process_effect_of_global_actions(
+            &typing_inputs,
+            &mut studio_context,
+            &mut actions,
+        );
+        assert!(!viewport.node_picker.is_open());
+        assert!(actions.is_empty());
+
+        // Without keyboard focus, Space opens the node picker and Delete queues deletion.
+        let canvas_inputs = UserInputs {
+            mouse_position: egui::pos2(240.0, 180.0),
+            clicked_space: true,
+            clicked_delete: true,
+            wants_keyboard_input: false,
+            ..Default::default()
+        };
+        viewport.process_effect_of_global_actions(
+            &canvas_inputs,
+            &mut studio_context,
+            &mut actions,
+        );
+        assert!(viewport.node_picker.is_open());
+        assert!(matches!(
+            actions.front(),
+            Some(GraphViewportAction::DeleteSelectedNodes)
+        ));
     }
 }

@@ -34,6 +34,7 @@ fn main() -> Result<(), eframe::Error> {
         native_options,
         Box::new(|cc| {
             egui_extras::install_image_loaders(&cc.egui_ctx);
+            empower_studio::studio_context::theme::apply_theme(&cc.egui_ctx);
             Ok(Box::new(EmpowerStudioApplication::new()))
         }),
     )
