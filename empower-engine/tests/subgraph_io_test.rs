@@ -590,3 +590,142 @@ fn node_graph_json_roundtrip_preserves_inputs_and_outputs_nodes() {
         2
     );
 }
+
+#[test]
+fn renaming_interface_ports_preserves_internal_and_external_connections() {
+    let mut project = Project::new();
+    let sub_id = project
+        .assets
+        .create_asset(None, AssetKind::NodeGraph, "rename_target")
+        .unwrap();
+
+    let (sub_node, internal_formula_in, internal_outputs_in) = {
+        let sub = project.assets.get_node_graph_mut(&sub_id).unwrap();
+        let inputs_key = sub.start_node_key;
+        let outputs_key = sub.end_node_key.unwrap();
+
+        sub.nodes
+            .get_mut(&inputs_key)
+            .unwrap()
+            .kind
+            .as_any_mut()
+            .downcast_mut::<InputsNode>()
+            .unwrap()
+            .add_data_port("input_1", ValueType::single(BaseType::Float));
+        sub.refresh_node(&inputs_key);
+
+        sub.nodes
+            .get_mut(&outputs_key)
+            .unwrap()
+            .kind
+            .as_any_mut()
+            .downcast_mut::<OutputsNode>()
+            .unwrap()
+            .add_data_port("output_1", ValueType::single(BaseType::Float));
+        sub.refresh_node(&outputs_key);
+
+        let inputs = sub.get_node_handle(inputs_key);
+        let outputs = sub.get_node_handle(outputs_key);
+        let formula = sub.add_node(FormulaNode::from_expression("x * 2"), None);
+
+        sub.add_connection(&inputs.output_port_keys[1], &formula.input_port_keys[0])
+            .unwrap();
+        sub.add_connection(&formula.output_port_keys[0], &outputs.input_port_keys[0])
+            .unwrap();
+
+        (
+            SubGraphNode::from(sub_id, sub),
+            formula.input_port_keys[0],
+            outputs.input_port_keys[0],
+        )
+    };
+
+    let (sub_node_key, external_input_port, external_print_in) = {
+        let entry = project
+            .assets
+            .get_node_graph_mut(&project.entry_graph)
+            .unwrap();
+        let start = entry.get_node_handle(entry.start_node_key);
+        let source = entry.add_node(FormulaNode::from_expression("5"), None);
+        let call = entry.add_node(sub_node, None);
+        let print = entry.add_node(PrintNode, None);
+
+        entry
+            .add_connection(&start.output_port_keys[0], &call.input_port_keys[0])
+            .unwrap();
+        entry
+            .add_connection(&source.output_port_keys[0], &call.input_port_keys[1])
+            .unwrap();
+        entry
+            .add_connection(&call.output_port_keys[0], &print.input_port_keys[0])
+            .unwrap();
+        entry
+            .add_connection(&call.output_port_keys[1], &print.input_port_keys[1])
+            .unwrap();
+
+        (
+            call.node_key,
+            call.input_port_keys[1],
+            print.input_port_keys[1],
+        )
+    };
+
+    // Rename `input_1` -> `imu` and `output_1` -> `cmd` in place.
+    {
+        let sub = project.assets.get_node_graph_mut(&sub_id).unwrap();
+        let inputs_key = sub.start_node_key;
+        let outputs_key = sub.end_node_key.unwrap();
+
+        sub.nodes
+            .get_mut(&inputs_key)
+            .unwrap()
+            .kind
+            .as_any_mut()
+            .downcast_mut::<InputsNode>()
+            .unwrap()
+            .ports[0]
+            .name = "imu".to_string();
+        sub.refresh_node(&inputs_key);
+
+        sub.nodes
+            .get_mut(&outputs_key)
+            .unwrap()
+            .kind
+            .as_any_mut()
+            .downcast_mut::<OutputsNode>()
+            .unwrap()
+            .ports[0]
+            .name = "cmd".to_string();
+        sub.refresh_node(&outputs_key);
+    }
+
+    project.sync_subgraph_nodes(sub_id);
+
+    // Internal connections and renamed port names are preserved.
+    let sub = project.assets.get_node_graph(&sub_id).unwrap();
+    let inputs_port_key = sub.nodes[&sub.start_node_key].output_port_keys[1];
+    assert_eq!(sub.ports[&inputs_port_key].name, "imu");
+    assert_eq!(
+        sub.connections_in.get(&internal_formula_in),
+        Some(&inputs_port_key)
+    );
+    assert_eq!(sub.ports[&internal_outputs_in].name, "cmd");
+    assert!(sub.connections_in.contains_key(&internal_outputs_in));
+
+    // External SubGraphNode connections and renamed port names are preserved.
+    let entry = project.assets.get_node_graph(&project.entry_graph).unwrap();
+    let synced_call = &entry.nodes[&sub_node_key];
+    assert_eq!(synced_call.input_port_keys[1], external_input_port);
+    assert_eq!(entry.ports[&external_input_port].name, "imu");
+    assert!(entry.connections_in.contains_key(&external_input_port));
+    assert_eq!(entry.ports[&synced_call.output_port_keys[1]].name, "cmd");
+    assert_eq!(
+        entry.connections_in.get(&external_print_in),
+        Some(&synced_call.output_port_keys[1])
+    );
+
+    // And the renamed graph still compiles and executes cleanly.
+    let (outputs, error) = run_project(&mut project);
+    assert!(error.is_none());
+    assert_eq!(outputs, vec!["10.0"]);
+}

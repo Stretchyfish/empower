@@ -253,44 +253,83 @@ impl NodeGraph {
         existing_keys: &[NodeGraphKey],
         new_definitions: Vec<PortDefinition>,
     ) -> (Vec<NodeGraphKey>, Vec<NodeGraphKey>) {
-        let mut unmatched: Vec<(NodeGraphKey, Port)> = existing_keys
+        let mut unmatched: Vec<(usize, NodeGraphKey, Port)> = existing_keys
             .iter()
-            .filter_map(|key| self.ports.get(key).cloned().map(|port| (*key, port)))
+            .enumerate()
+            .filter_map(|(slot_index, key)| {
+                self.ports
+                    .get(key)
+                    .cloned()
+                    .map(|port| (slot_index, *key, port))
+            })
             .collect();
 
-        let mut final_keys = Vec::with_capacity(new_definitions.len());
+        let mut resolved: Vec<Option<NodeGraphKey>> = vec![None; new_definitions.len()];
+        let mut unmatched_definitions: Vec<(usize, PortDefinition)> = Vec::new();
 
-        for definition in new_definitions {
-            let matched_index = unmatched.iter().position(|(_, existing)| {
+        for (slot_index, definition) in new_definitions.into_iter().enumerate() {
+            let matched_index = unmatched.iter().position(|(_, _, existing)| {
                 existing.kind == definition.kind
                     && existing.direction == definition.direction
                     && existing.name == definition.name
             });
 
             if let Some(index) = matched_index {
-                let (port_key, existing_port) = unmatched.remove(index);
-                if existing_port.compatible_types != definition.compatible_types {
-                    let replacement = Port::new(port_key, node_key, definition);
-                    self.ports.insert(port_key, replacement);
-                    self.disconnect_incompatible_connections(port_key);
-                } else if existing_port.direction == PortDirection::Output
-                    && definition.default_value.is_some()
-                    && existing_port.value != definition.default_value
-                    && let Some(port) = self.ports.get_mut(&port_key)
-                {
-                    port.value = definition.default_value;
-                }
-                final_keys.push(port_key);
+                let (_, port_key, existing_port) = unmatched.remove(index);
+                self.update_reconciled_port(node_key, port_key, &existing_port, definition);
+                resolved[slot_index] = Some(port_key);
             } else {
-                let new_port_key = self.get_available_port_key();
-                self.ports
-                    .insert(new_port_key, Port::new(new_port_key, node_key, definition));
-                final_keys.push(new_port_key);
+                unmatched_definitions.push((slot_index, definition));
             }
         }
 
-        let removed_keys = unmatched.into_iter().map(|(key, _)| key).collect();
+        // Preserve connections when a single port is renamed in place at the same slot index
+        // with the same type signature.
+        if unmatched_definitions.len() == 1
+            && unmatched.len() == 1
+            && unmatched[0].0 == unmatched_definitions[0].0
+            && unmatched[0].2.kind == unmatched_definitions[0].1.kind
+            && unmatched[0].2.direction == unmatched_definitions[0].1.direction
+            && unmatched[0].2.compatible_types == unmatched_definitions[0].1.compatible_types
+        {
+            let (_, port_key, existing_port) = unmatched.remove(0);
+            let (slot_index, definition) = unmatched_definitions.remove(0);
+            self.update_reconciled_port(node_key, port_key, &existing_port, definition);
+            resolved[slot_index] = Some(port_key);
+        }
+
+        for (slot_index, definition) in unmatched_definitions {
+            let new_port_key = self.get_available_port_key();
+            self.ports
+                .insert(new_port_key, Port::new(new_port_key, node_key, definition));
+            resolved[slot_index] = Some(new_port_key);
+        }
+
+        let final_keys = resolved.into_iter().flatten().collect();
+        let removed_keys = unmatched.into_iter().map(|(_, key, _)| key).collect();
         (final_keys, removed_keys)
+    }
+
+    fn update_reconciled_port(
+        &mut self,
+        node_key: NodeGraphKey,
+        port_key: NodeGraphKey,
+        existing_port: &Port,
+        definition: PortDefinition,
+    ) {
+        if existing_port.compatible_types != definition.compatible_types {
+            let replacement = Port::new(port_key, node_key, definition);
+            self.ports.insert(port_key, replacement);
+            self.disconnect_incompatible_connections(port_key);
+        } else if let Some(port) = self.ports.get_mut(&port_key) {
+            port.name = definition.name;
+            if existing_port.direction == PortDirection::Output
+                && definition.default_value.is_some()
+                && existing_port.value != definition.default_value
+            {
+                port.value = definition.default_value;
+            }
+        }
     }
 
     fn disconnect_incompatible_connections(&mut self, port_key: NodeGraphKey) {
