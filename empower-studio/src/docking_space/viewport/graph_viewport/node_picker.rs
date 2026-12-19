@@ -3,8 +3,8 @@ use std::collections::VecDeque;
 use empower_engine::node_graph::node::{
     NodeKind,
     node_kind::{
-        BranchNode, FormulaNode, ImageNode, ListNode, LoopNode, PrintNode, ReadFileNode,
-        SubGraphNode, VisualizeNode, WaitNode,
+        BranchNode, FormulaNode, ImageNode, ListNode, LoopNode, NumberNode, PrintNode,
+        ReadFileNode, SubGraphNode, VisualizeNode, WaitNode,
     },
 };
 
@@ -32,19 +32,19 @@ const SELECTED_TAG_TEXT: egui::Color32 = theme::ACCENT_TEXT;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum NodeCategory {
+    Values,
     FlowControl,
     Math,
-    DataAndIo,
-    Media,
+    Io,
     Graph,
 }
 
 impl NodeCategory {
     const ALL: &[Self] = &[
+        Self::Values,
         Self::FlowControl,
         Self::Math,
-        Self::DataAndIo,
-        Self::Media,
+        Self::Io,
         Self::Graph,
     ];
 
@@ -54,30 +54,30 @@ impl NodeCategory {
 
     fn label(self) -> &'static str {
         match self {
+            Self::Values => "Values",
             Self::FlowControl => "Flow Control",
             Self::Math => "Math",
-            Self::DataAndIo => "Data & I/O",
-            Self::Media => "Media",
+            Self::Io => "I/O",
             Self::Graph => "Graph",
         }
     }
 
     fn short_label(self) -> &'static str {
         match self {
+            Self::Values => "Value",
             Self::FlowControl => "Flow",
             Self::Math => "Math",
-            Self::DataAndIo => "Data",
-            Self::Media => "Media",
+            Self::Io => "I/O",
             Self::Graph => "Graph",
         }
     }
 
     fn accent_color(self) -> egui::Color32 {
         match self {
+            Self::Values => egui::Color32::from_rgb(45, 212, 191),
             Self::FlowControl => egui::Color32::from_rgb(245, 158, 11),
             Self::Math => egui::Color32::from_rgb(96, 165, 250),
-            Self::DataAndIo => egui::Color32::from_rgb(192, 132, 252),
-            Self::Media => egui::Color32::from_rgb(74, 222, 128),
+            Self::Io => egui::Color32::from_rgb(192, 132, 252),
             Self::Graph => egui::Color32::from_rgb(34, 211, 238),
         }
     }
@@ -92,6 +92,27 @@ struct NodeCatalogEntry {
 }
 
 static NODE_CATALOG: &[NodeCatalogEntry] = &[
+    NodeCatalogEntry {
+        name: "Number",
+        category: NodeCategory::Values,
+        keywords: &["int", "integer", "float", "const", "constant", "literal"],
+        description: "Outputs an integer or float value (inferred automatically).",
+        constructor: || Box::new(NumberNode::new()),
+    },
+    NodeCatalogEntry {
+        name: "List",
+        category: NodeCategory::Values,
+        keywords: &["array", "vec", "collection"],
+        description: "Creates or holds a list of values.",
+        constructor: || Box::new(ListNode::new()),
+    },
+    NodeCatalogEntry {
+        name: "Image",
+        category: NodeCategory::Values,
+        keywords: &["img", "picture", "png", "texture", "asset"],
+        description: "Outputs an image asset.",
+        constructor: || Box::new(ImageNode::new()),
+    },
     NodeCatalogEntry {
         name: "Branch",
         category: NodeCategory::FlowControl,
@@ -129,35 +150,21 @@ static NODE_CATALOG: &[NodeCatalogEntry] = &[
     },
     NodeCatalogEntry {
         name: "Print",
-        category: NodeCategory::DataAndIo,
+        category: NodeCategory::Io,
         keywords: &["log", "output", "console", "debug", "text"],
         description: "Prints a value to the terminal output.",
         constructor: || Box::new(PrintNode),
     },
     NodeCatalogEntry {
-        name: "List",
-        category: NodeCategory::DataAndIo,
-        keywords: &["array", "vec", "collection"],
-        description: "Creates or holds a list of values.",
-        constructor: || Box::new(ListNode::new()),
-    },
-    NodeCatalogEntry {
         name: "Read File",
-        category: NodeCategory::DataAndIo,
+        category: NodeCategory::Io,
         keywords: &["load", "fs", "text", "asset", "io"],
         description: "Reads text content from a file or asset.",
         constructor: || Box::new(ReadFileNode::asset(None)),
     },
     NodeCatalogEntry {
-        name: "Image",
-        category: NodeCategory::Media,
-        keywords: &["img", "picture", "png", "texture", "asset"],
-        description: "Outputs an image asset.",
-        constructor: || Box::new(ImageNode::new()),
-    },
-    NodeCatalogEntry {
         name: "Visualize",
-        category: NodeCategory::Media,
+        category: NodeCategory::Io,
         keywords: &[
             "show", "image", "img", "plot", "graph", "chart", "display", "viewer", "preview",
         ],
@@ -903,11 +910,14 @@ mod tests {
         let plot_matches = filter_and_order_entries("plot");
         assert_eq!(plot_matches.first().map(|e| e.name), Some("Visualize"));
 
-        let media_matches: Vec<_> = filter_and_order_entries("media")
+        let float_matches = filter_and_order_entries("float");
+        assert_eq!(float_matches.first().map(|e| e.name), Some("Number"));
+
+        let values_matches: Vec<_> = filter_and_order_entries("values")
             .iter()
             .map(|e| e.name)
             .collect();
-        assert_eq!(media_matches, vec!["Image", "Visualize"]);
+        assert_eq!(values_matches, vec!["Image", "List", "Number"]);
     }
 
     #[test]
@@ -946,23 +956,23 @@ mod tests {
             });
         };
 
-        // Right arrow expands Flow Control (index 0).
+        // Right arrow expands Values (index 0).
         send_key(&mut picker, &mut actions, egui::Key::ArrowRight);
-        assert!(picker.expanded_categories[NodeCategory::FlowControl.index()]);
+        assert!(picker.expanded_categories[NodeCategory::Values.index()]);
         assert!(actions.is_empty());
 
-        // Down twice moves from Flow Control (0) -> Branch (1) -> Loop (2).
+        // Down twice moves from Values (0) -> Number (1) -> List (2).
         send_key(&mut picker, &mut actions, egui::Key::ArrowDown);
         send_key(&mut picker, &mut actions, egui::Key::ArrowDown);
         assert_eq!(picker.highlighted_index, 2);
 
-        // Enter picks Loop and closes the picker.
+        // Enter picks List and closes the picker.
         send_key(&mut picker, &mut actions, egui::Key::Enter);
         assert!(!picker.is_open());
         assert_eq!(actions.len(), 1);
         assert!(matches!(
             actions.front(),
-            Some(GraphViewportAction::PickNode { node_kind, .. }) if node_kind.name() == "loop"
+            Some(GraphViewportAction::PickNode { node_kind, .. }) if node_kind.name() == "list"
         ));
 
         // Reopening resets categories to collapsed.

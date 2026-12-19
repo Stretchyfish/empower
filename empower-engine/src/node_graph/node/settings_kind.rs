@@ -5,6 +5,7 @@ pub enum RichTextMode {
     #[default]
     Plain,
     Math,
+    Number,
 }
 
 pub enum SettingsKind<'a> {

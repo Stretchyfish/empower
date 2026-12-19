@@ -1,7 +1,7 @@
 use empower_engine::assets::{ASSET_FOLDER_ASSET_ID, AssetKind};
 use empower_engine::executor::{Executor, ExecutorSettings};
 use empower_engine::node_graph::node::node_kind::{
-    BranchNode, LoopNode, PrintNode, ReadFileNode, SubGraphNode,
+    BranchNode, FormulaNode, LoopNode, NumberNode, PrintNode, ReadFileNode, SubGraphNode,
 };
 use empower_engine::project::ProjectState;
 use empower_engine::{
@@ -469,4 +469,45 @@ fn sub_graph_execution_test() {
     }
 
     assert_eq!(output[0], 0.to_string());
+}
+
+#[test]
+fn number_node_executes_integer_and_float_values() {
+    let mut project = empower_engine::project::Project::new();
+    {
+        let graph = project
+            .assets
+            .get_node_graph_mut(&project.entry_graph)
+            .unwrap();
+        let start = graph.get_node_handle(graph.start_node_key);
+        let int_node = graph.add_node(NumberNode::from_raw("40"), None);
+        let float_node = graph.add_node(NumberNode::from_raw("2.5"), None);
+        let formula = graph.add_node(FormulaNode::from_expression("a + b"), None);
+        let print = graph.add_node(PrintNode, None);
+
+        graph
+            .add_connection(&start.output_port_keys[0], &print.input_port_keys[0])
+            .unwrap();
+        graph
+            .add_connection(&int_node.output_port_keys[0], &formula.input_port_keys[0])
+            .unwrap();
+        graph
+            .add_connection(&float_node.output_port_keys[0], &formula.input_port_keys[1])
+            .unwrap();
+        graph
+            .add_connection(&formula.output_port_keys[0], &print.input_port_keys[1])
+            .unwrap();
+    }
+
+    let program = compile(&mut project, &CompileSettings::new())
+        .unwrap()
+        .program;
+    let mut executor = Executor::new(program, ExecutorSettings::new());
+
+    let mut output = Vec::new();
+    while executor.is_running() {
+        output.extend(executor.run(None).outputs);
+    }
+
+    assert_eq!(output, vec!["42.5"]);
 }
