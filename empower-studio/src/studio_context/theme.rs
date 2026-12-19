@@ -11,10 +11,8 @@ pub const BORDER_STRONG: egui::Color32 = egui::Color32::from_rgb(66, 66, 74);
 
 pub const ACCENT_FILL: egui::Color32 = egui::Color32::from_rgb(80, 58, 40);
 pub const ACCENT_FILL_STRONG: egui::Color32 = egui::Color32::from_rgb(104, 72, 42);
-pub const ACCENT_MATCH_FILL: egui::Color32 = egui::Color32::from_rgb(110, 74, 42);
 pub const ACCENT_STROKE: egui::Color32 = egui::Color32::from_rgb(165, 102, 43);
 pub const ACCENT_TEXT: egui::Color32 = egui::Color32::from_rgb(247, 199, 151);
-pub const ACCENT_MATCH_TEXT: egui::Color32 = egui::Color32::from_rgb(255, 215, 170);
 
 pub const TEXT_PRIMARY: egui::Color32 = egui::Color32::from_rgb(232, 232, 236);
 pub const TEXT_SECONDARY: egui::Color32 = egui::Color32::from_rgb(180, 180, 190);

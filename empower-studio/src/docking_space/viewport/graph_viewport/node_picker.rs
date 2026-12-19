@@ -12,23 +12,20 @@ use crate::studio_context::theme;
 
 use super::{GraphViewportAction, node_widget};
 
-const PICKER_WIDTH: f32 = 286.0;
-const LIST_MAX_HEIGHT: f32 = 268.0;
-const ROW_HEIGHT: f32 = 26.0;
+const PICKER_WIDTH: f32 = 224.0;
+const LIST_MAX_HEIGHT: f32 = 280.0;
+const ROW_HEIGHT: f32 = 25.0;
 
 const POPUP_FILL: egui::Color32 = theme::SURFACE_BG;
 const POPUP_STROKE: egui::Color32 = theme::BORDER_STRONG;
 const HEADER_FILL: egui::Color32 = theme::PANEL_BG;
-const FOOTER_FILL: egui::Color32 = theme::FOOTER_BG;
 const DIVIDER_COLOR: egui::Color32 = theme::BORDER_SUBTLE;
 const ROW_HOVER_FILL: egui::Color32 = theme::WIDGET_HOVER_BG;
 const SELECTED_FILL: egui::Color32 = theme::ACCENT_FILL;
 const SELECTED_STROKE: egui::Color32 = theme::ACCENT_STROKE;
-const MATCH_HIGHLIGHT_FILL: egui::Color32 = theme::ACCENT_MATCH_FILL;
-const MATCH_HIGHLIGHT_TEXT: egui::Color32 = theme::ACCENT_MATCH_TEXT;
+const MATCH_HIGHLIGHT_TEXT: egui::Color32 = theme::ACCENT_TEXT;
 const TEXT_PRIMARY: egui::Color32 = theme::TEXT_PRIMARY;
 const TEXT_MUTED: egui::Color32 = theme::TEXT_MUTED;
-const TEXT_DESCRIPTION: egui::Color32 = theme::TEXT_SECONDARY;
 const TAG_FILL: egui::Color32 = theme::WIDGET_BG;
 const SELECTED_TAG_FILL: egui::Color32 = theme::ACCENT_FILL_STRONG;
 const SELECTED_TAG_TEXT: egui::Color32 = theme::ACCENT_TEXT;
@@ -51,11 +48,25 @@ impl NodeCategory {
         Self::Graph,
     ];
 
+    fn index(self) -> usize {
+        self as usize
+    }
+
     fn label(self) -> &'static str {
         match self {
             Self::FlowControl => "Flow Control",
             Self::Math => "Math",
             Self::DataAndIo => "Data & I/O",
+            Self::Media => "Media",
+            Self::Graph => "Graph",
+        }
+    }
+
+    fn short_label(self) -> &'static str {
+        match self {
+            Self::FlowControl => "Flow",
+            Self::Math => "Math",
+            Self::DataAndIo => "Data",
             Self::Media => "Media",
             Self::Graph => "Graph",
         }
@@ -162,14 +173,29 @@ static NODE_CATALOG: &[NodeCatalogEntry] = &[
     },
 ];
 
+#[derive(Clone, Copy)]
+enum VisibleRow {
+    Category {
+        category: NodeCategory,
+        node_count: usize,
+        is_expanded: bool,
+    },
+    Node {
+        entry: &'static NodeCatalogEntry,
+        indented: bool,
+    },
+}
+
 #[derive(Clone, Default, Debug)]
 pub struct NodePicker {
     is_open: bool,
     search_text: String,
     anchor_screen_position: egui::Pos2,
+    expanded_categories: [bool; NodeCategory::ALL.len()],
     highlighted_index: usize,
     focus_search_on_open: bool,
     scroll_highlighted_into_view: bool,
+    reset_scroll_to_top: bool,
     opened_this_frame: bool,
 }
 
@@ -186,18 +212,22 @@ impl NodePicker {
         self.is_open = true;
         self.anchor_screen_position = screen_position;
         self.search_text.clear();
+        self.expanded_categories = [false; NodeCategory::ALL.len()];
         self.highlighted_index = 0;
         self.focus_search_on_open = true;
         self.scroll_highlighted_into_view = false;
+        self.reset_scroll_to_top = true;
         self.opened_this_frame = true;
     }
 
     pub fn close(&mut self) {
         self.is_open = false;
         self.search_text.clear();
+        self.expanded_categories = [false; NodeCategory::ALL.len()];
         self.highlighted_index = 0;
         self.focus_search_on_open = false;
         self.scroll_highlighted_into_view = false;
+        self.reset_scroll_to_top = false;
         self.opened_this_frame = false;
     }
 
@@ -221,15 +251,27 @@ impl NodePicker {
             return;
         }
 
-        let (pressed_escape, pressed_up, pressed_down, pressed_enter, pointer_moved) =
-            ui.ctx().input_mut(|input| {
-                let escape = input.consume_key(egui::Modifiers::NONE, egui::Key::Escape);
-                let up = input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp);
-                let down = input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown);
-                let enter = input.consume_key(egui::Modifiers::NONE, egui::Key::Enter);
-                let moved = input.pointer.delta() != egui::Vec2::ZERO;
-                (escape, up, down, enter, moved)
-            });
+        let query_is_empty = self.search_text.trim().is_empty();
+        let (
+            pressed_escape,
+            pressed_up,
+            pressed_down,
+            pressed_right,
+            pressed_left,
+            pressed_enter,
+            pointer_moved,
+        ) = ui.ctx().input_mut(|input| {
+            let escape = input.consume_key(egui::Modifiers::NONE, egui::Key::Escape);
+            let up = input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp);
+            let down = input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown);
+            let right =
+                query_is_empty && input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight);
+            let left =
+                query_is_empty && input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft);
+            let enter = input.consume_key(egui::Modifiers::NONE, egui::Key::Enter);
+            let moved = input.pointer.delta() != egui::Vec2::ZERO;
+            (escape, up, down, right, left, enter, moved)
+        });
 
         if pressed_escape {
             self.close();
@@ -237,37 +279,83 @@ impl NodePicker {
         }
 
         let query = self.search_text.trim().to_lowercase();
-        let visible_entries = filter_and_order_entries(&query);
+        let mut visible_rows = build_visible_rows(&query, &self.expanded_categories);
 
-        if visible_entries.is_empty() {
+        if visible_rows.is_empty() {
             self.highlighted_index = 0;
         } else {
-            if self.highlighted_index >= visible_entries.len() {
+            if self.highlighted_index >= visible_rows.len() {
                 self.highlighted_index = 0;
             }
             if pressed_up {
                 self.highlighted_index = if self.highlighted_index == 0 {
-                    visible_entries.len() - 1
+                    visible_rows.len() - 1
                 } else {
                     self.highlighted_index - 1
                 };
                 self.scroll_highlighted_into_view = true;
             } else if pressed_down {
-                self.highlighted_index = (self.highlighted_index + 1) % visible_entries.len();
+                self.highlighted_index = (self.highlighted_index + 1) % visible_rows.len();
                 self.scroll_highlighted_into_view = true;
             }
         }
 
         let mut picked_entry: Option<&NodeCatalogEntry> = None;
-        if pressed_enter && let Some(&entry) = visible_entries.get(self.highlighted_index) {
-            picked_entry = Some(entry);
+        if let Some(&highlighted_row) = visible_rows.get(self.highlighted_index) {
+            match highlighted_row {
+                VisibleRow::Category {
+                    category,
+                    is_expanded,
+                    ..
+                } => {
+                    if pressed_enter {
+                        self.toggle_category(category);
+                        visible_rows = build_visible_rows(&query, &self.expanded_categories);
+                    } else if pressed_right && !is_expanded {
+                        self.expanded_categories[category.index()] = true;
+                        visible_rows = build_visible_rows(&query, &self.expanded_categories);
+                    } else if pressed_left && is_expanded {
+                        self.expanded_categories[category.index()] = false;
+                        visible_rows = build_visible_rows(&query, &self.expanded_categories);
+                    }
+                }
+                VisibleRow::Node { entry, indented } => {
+                    if pressed_enter {
+                        picked_entry = Some(entry);
+                    } else if pressed_left && indented {
+                        self.expanded_categories[entry.category.index()] = false;
+                        visible_rows = build_visible_rows(&query, &self.expanded_categories);
+                        if let Some(parent_index) = visible_rows.iter().position(|row| {
+                            matches!(
+                                row,
+                                VisibleRow::Category { category, .. } if *category == entry.category
+                            )
+                        }) {
+                            self.highlighted_index = parent_index;
+                            self.scroll_highlighted_into_view = true;
+                        }
+                    }
+                }
+            }
         }
 
-        let initial_position = egui::pos2(
-            self.anchor_screen_position.x - PICKER_WIDTH * 0.5,
-            self.anchor_screen_position.y - 20.0,
-        );
         let constrain_rect = viewport_rect.shrink(8.0);
+        let list_content_height = if visible_rows.is_empty() {
+            48.0
+        } else {
+            visible_rows.len() as f32 * ROW_HEIGHT
+                + (visible_rows.len().saturating_sub(1)) as f32 * 2.0
+                + 10.0
+        };
+        let list_height = list_content_height.min(LIST_MAX_HEIGHT);
+        let estimated_height = 34.0 + list_height;
+        let max_x = (constrain_rect.right() - PICKER_WIDTH).max(constrain_rect.left());
+        let max_y = (constrain_rect.bottom() - estimated_height).max(constrain_rect.top());
+        let initial_position = egui::pos2(
+            (self.anchor_screen_position.x - PICKER_WIDTH * 0.5)
+                .clamp(constrain_rect.left(), max_x),
+            (self.anchor_screen_position.y - 18.0).clamp(constrain_rect.top(), max_y),
+        );
         let popup_frame = egui::Frame::popup(ui.style())
             .fill(POPUP_FILL)
             .stroke(egui::Stroke::new(1.0, POPUP_STROKE))
@@ -286,23 +374,14 @@ impl NodePicker {
                     self.show_search_bar(frame_ui, viewport_name);
                     draw_horizontal_divider(frame_ui);
 
-                    self.show_entry_list(
+                    self.show_row_list(
                         frame_ui,
                         &query,
-                        &visible_entries,
+                        &visible_rows,
+                        list_height,
                         pointer_moved,
                         &mut picked_entry,
                     );
-
-                    draw_horizontal_divider(frame_ui);
-                    let description = visible_entries
-                        .get(self.highlighted_index)
-                        .map(|entry| entry.description)
-                        .unwrap_or("Try searching by node name, category, or keyword.");
-                    show_description_bar(frame_ui, description);
-
-                    draw_horizontal_divider(frame_ui);
-                    show_footer_hints(frame_ui);
                 });
             });
 
@@ -336,10 +415,15 @@ impl NodePicker {
         }
     }
 
+    fn toggle_category(&mut self, category: NodeCategory) {
+        let slot = &mut self.expanded_categories[category.index()];
+        *slot = !*slot;
+    }
+
     fn show_search_bar(&mut self, ui: &mut egui::Ui, viewport_name: &str) {
         egui::Frame::NONE
             .fill(HEADER_FILL)
-            .inner_margin(egui::Margin::symmetric(10, 8))
+            .inner_margin(egui::Margin::symmetric(9, 7))
             .corner_radius(egui::CornerRadius {
                 nw: 8,
                 ne: 8,
@@ -353,7 +437,7 @@ impl NodePicker {
                     let clear_button_width = if self.search_text.is_empty() {
                         0.0
                     } else {
-                        22.0
+                        20.0
                     };
                     let input_width = (ui.available_width() - clear_button_width).max(80.0);
 
@@ -370,14 +454,15 @@ impl NodePicker {
                     }
                     if response.changed() {
                         self.highlighted_index = 0;
-                        self.scroll_highlighted_into_view = true;
+                        self.scroll_highlighted_into_view = false;
+                        self.reset_scroll_to_top = true;
                     }
 
                     if !self.search_text.is_empty()
                         && ui
                             .add(
                                 egui::Button::new(
-                                    egui::RichText::new("×").size(13.0).color(TEXT_MUTED),
+                                    egui::RichText::new("×").size(12.5).color(TEXT_MUTED),
                                 )
                                 .frame(false),
                             )
@@ -385,90 +470,163 @@ impl NodePicker {
                     {
                         self.search_text.clear();
                         self.highlighted_index = 0;
+                        self.reset_scroll_to_top = true;
                         self.focus_search_on_open = true;
                     }
                 });
             });
     }
 
-    fn show_entry_list(
+    #[allow(clippy::too_many_arguments)]
+    fn show_row_list(
         &mut self,
         ui: &mut egui::Ui,
         query: &str,
-        visible_entries: &[&'static NodeCatalogEntry],
+        visible_rows: &[VisibleRow],
+        list_height: f32,
         pointer_moved: bool,
         picked_entry: &mut Option<&'static NodeCatalogEntry>,
     ) {
-        egui::ScrollArea::vertical()
-            .max_height(LIST_MAX_HEIGHT)
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                egui::Frame::NONE
-                    .inner_margin(egui::Margin::same(6))
-                    .show(ui, |ui| {
-                        ui.set_width(PICKER_WIDTH - 12.0);
+        let mut scroll_area = egui::ScrollArea::vertical()
+            .min_scrolled_height(list_height)
+            .max_height(list_height)
+            .auto_shrink([false, false]);
+        if self.reset_scroll_to_top {
+            scroll_area = scroll_area.vertical_scroll_offset(0.0);
+            self.reset_scroll_to_top = false;
+        }
+        scroll_area.show(ui, |ui| {
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::same(5))
+                .show(ui, |ui| {
+                    ui.set_width(PICKER_WIDTH - 10.0);
+                    ui.spacing_mut().item_spacing.y = 2.0;
 
-                        if visible_entries.is_empty() {
-                            ui.add_space(14.0);
-                            ui.vertical_centered(|ui| {
-                                ui.label(
-                                    egui::RichText::new(format!(
-                                        "No nodes match \"{}\"",
-                                        self.search_text.trim()
-                                    ))
-                                    .size(12.0)
-                                    .color(TEXT_MUTED),
-                                );
-                            });
-                            ui.add_space(14.0);
-                            return;
-                        }
+                    if visible_rows.is_empty() {
+                        ui.add_space(12.0);
+                        ui.vertical_centered(|ui| {
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "No nodes match \"{}\"",
+                                    self.search_text.trim()
+                                ))
+                                .size(11.5)
+                                .color(TEXT_MUTED),
+                            );
+                        });
+                        ui.add_space(12.0);
+                        return;
+                    }
 
-                        if query.is_empty() {
-                            let mut current_category: Option<NodeCategory> = None;
-                            for (index, entry) in visible_entries.iter().enumerate() {
-                                if current_category != Some(entry.category) {
-                                    if current_category.is_some() {
-                                        ui.add_space(6.0);
-                                    }
-                                    show_category_header(ui, entry.category);
-                                    current_category = Some(entry.category);
-                                }
-                                self.show_entry_row(
+                    for (index, &row) in visible_rows.iter().enumerate() {
+                        match row {
+                            VisibleRow::Category {
+                                category,
+                                node_count,
+                                is_expanded,
+                            } => {
+                                self.show_category_row(
                                     ui,
                                     index,
-                                    entry,
-                                    "",
-                                    false,
+                                    category,
+                                    node_count,
+                                    is_expanded,
                                     pointer_moved,
-                                    picked_entry,
                                 );
                             }
-                        } else {
-                            for (index, entry) in visible_entries.iter().enumerate() {
-                                self.show_entry_row(
+                            VisibleRow::Node { entry, indented } => {
+                                self.show_node_row(
                                     ui,
                                     index,
                                     entry,
                                     query,
-                                    true,
+                                    indented,
                                     pointer_moved,
                                     picked_entry,
                                 );
                             }
                         }
-                    });
-            });
+                    }
+                });
+        });
+    }
+
+    fn show_category_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        index: usize,
+        category: NodeCategory,
+        node_count: usize,
+        is_expanded: bool,
+        pointer_moved: bool,
+    ) {
+        let is_highlighted = index == self.highlighted_index;
+        let (rect, response) = ui.allocate_exact_size(
+            egui::vec2(ui.available_width(), ROW_HEIGHT),
+            egui::Sense::click(),
+        );
+
+        if pointer_moved && response.hovered() {
+            self.highlighted_index = index;
+        }
+        if is_highlighted && self.scroll_highlighted_into_view {
+            let align = (index == 0).then_some(egui::Align::TOP);
+            ui.scroll_to_rect(rect.expand2(egui::vec2(0.0, 6.0)), align);
+        }
+        if response.clicked() {
+            self.highlighted_index = index;
+            self.toggle_category(category);
+        }
+
+        let (fill, stroke) = row_background(is_highlighted, response.hovered());
+        let painter = ui.painter();
+        painter.rect(rect, 5.0, fill, stroke, egui::StrokeKind::Inside);
+
+        let chevron = if is_expanded { "v" } else { ">" };
+        painter.text(
+            egui::pos2(rect.left() + 11.0, rect.center().y),
+            egui::Align2::CENTER_CENTER,
+            chevron,
+            egui::FontId::proportional(10.0),
+            TEXT_MUTED,
+        );
+
+        painter.circle_filled(
+            egui::pos2(rect.left() + 23.0, rect.center().y),
+            3.0,
+            category.accent_color(),
+        );
+
+        let label_color = if is_highlighted {
+            egui::Color32::WHITE
+        } else {
+            TEXT_PRIMARY
+        };
+        painter.text(
+            egui::pos2(rect.left() + 32.0, rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            category.label(),
+            egui::FontId::proportional(12.0),
+            label_color,
+        );
+
+        painter.text(
+            egui::pos2(rect.right() - 8.0, rect.center().y),
+            egui::Align2::RIGHT_CENTER,
+            node_count.to_string(),
+            egui::FontId::proportional(10.0),
+            TEXT_MUTED,
+        );
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn show_entry_row(
+    fn show_node_row(
         &mut self,
         ui: &mut egui::Ui,
         index: usize,
         entry: &'static NodeCatalogEntry,
         query: &str,
-        show_category_tag: bool,
+        indented: bool,
         pointer_moved: bool,
         picked_entry: &mut Option<&'static NodeCatalogEntry>,
     ) {
@@ -482,28 +640,27 @@ impl NodePicker {
             self.highlighted_index = index;
         }
         if is_highlighted && self.scroll_highlighted_into_view {
-            response.scroll_to_me(None);
+            let align = (index == 0).then_some(egui::Align::TOP);
+            ui.scroll_to_rect(rect.expand2(egui::vec2(0.0, 6.0)), align);
         }
         if response.clicked() {
             *picked_entry = Some(entry);
         }
 
-        let (fill, stroke) = if is_highlighted {
-            (SELECTED_FILL, egui::Stroke::new(1.0, SELECTED_STROKE))
-        } else if response.hovered() {
-            (ROW_HOVER_FILL, egui::Stroke::NONE)
-        } else {
-            (egui::Color32::TRANSPARENT, egui::Stroke::NONE)
-        };
-
+        let (fill, stroke) = row_background(is_highlighted, response.hovered());
         let painter = ui.painter();
         painter.rect(rect, 5.0, fill, stroke, egui::StrokeKind::Inside);
 
-        let accent_rect = egui::Rect::from_center_size(
-            egui::pos2(rect.left() + 10.0, rect.center().y),
-            egui::vec2(3.0, 14.0),
-        );
-        painter.rect_filled(accent_rect, 1.5, entry.category.accent_color());
+        let text_left = if indented {
+            rect.left() + 24.0
+        } else {
+            let accent_rect = egui::Rect::from_center_size(
+                egui::pos2(rect.left() + 9.0, rect.center().y),
+                egui::vec2(2.5, 12.0),
+            );
+            painter.rect_filled(accent_rect, 1.25, entry.category.accent_color());
+            rect.left() + 17.0
+        };
 
         let name_color = if is_highlighted {
             egui::Color32::WHITE
@@ -512,13 +669,10 @@ impl NodePicker {
         };
         let name_job = build_highlighted_name_job(entry.name, query, name_color);
         let name_galley = ui.fonts_mut(|fonts| fonts.layout_job(name_job));
-        let name_pos = egui::pos2(
-            rect.left() + 19.0,
-            rect.center().y - name_galley.size().y * 0.5,
-        );
+        let name_pos = egui::pos2(text_left, rect.center().y - name_galley.size().y * 0.5);
         painter.galley(name_pos, name_galley, name_color);
 
-        if show_category_tag {
+        if !indented {
             let tag_text_color = if is_highlighted {
                 SELECTED_TAG_TEXT
             } else {
@@ -530,11 +684,11 @@ impl NodePicker {
                 TAG_FILL
             };
             let tag_galley = painter.layout_no_wrap(
-                entry.category.label().to_owned(),
-                egui::FontId::proportional(10.5),
+                entry.category.short_label().to_owned(),
+                egui::FontId::proportional(9.5),
                 tag_text_color,
             );
-            let tag_size = tag_galley.size() + egui::vec2(10.0, 4.0);
+            let tag_size = tag_galley.size() + egui::vec2(10.0, 3.0);
             let tag_rect = egui::Rect::from_min_size(
                 egui::pos2(
                     rect.right() - tag_size.x - 6.0,
@@ -544,64 +698,24 @@ impl NodePicker {
             );
             painter.rect_filled(tag_rect, 4.0, tag_fill);
             painter.galley(
-                tag_rect.min + egui::vec2(5.0, 2.0),
+                tag_rect.min + egui::vec2(5.0, 1.5),
                 tag_galley,
                 tag_text_color,
             );
         }
+
+        response.on_hover_text(entry.description);
     }
 }
 
-fn show_category_header(ui: &mut egui::Ui, category: NodeCategory) {
-    let (rect, _) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 20.0), egui::Sense::hover());
-    let painter = ui.painter();
-    painter.circle_filled(
-        egui::pos2(rect.left() + 10.0, rect.center().y),
-        3.0,
-        category.accent_color(),
-    );
-    painter.text(
-        egui::pos2(rect.left() + 19.0, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        category.label().to_uppercase(),
-        egui::FontId::proportional(10.0),
-        TEXT_MUTED,
-    );
-}
-
-fn show_description_bar(ui: &mut egui::Ui, description: &str) {
-    egui::Frame::NONE
-        .fill(HEADER_FILL)
-        .inner_margin(egui::Margin::symmetric(10, 7))
-        .show(ui, |ui| {
-            ui.set_width(PICKER_WIDTH - 20.0);
-            ui.label(
-                egui::RichText::new(description)
-                    .size(11.0)
-                    .color(TEXT_DESCRIPTION),
-            );
-        });
-}
-
-fn show_footer_hints(ui: &mut egui::Ui) {
-    egui::Frame::NONE
-        .fill(FOOTER_FILL)
-        .inner_margin(egui::Margin::symmetric(10, 5))
-        .corner_radius(egui::CornerRadius {
-            nw: 0,
-            ne: 0,
-            sw: 8,
-            se: 8,
-        })
-        .show(ui, |ui| {
-            ui.set_width(PICKER_WIDTH - 20.0);
-            ui.label(
-                egui::RichText::new("Up/Down Move   Enter Add   Esc Close")
-                    .size(10.5)
-                    .color(TEXT_MUTED),
-            );
-        });
+fn row_background(is_highlighted: bool, is_hovered: bool) -> (egui::Color32, egui::Stroke) {
+    if is_highlighted {
+        (SELECTED_FILL, egui::Stroke::new(1.0, SELECTED_STROKE))
+    } else if is_hovered {
+        (ROW_HOVER_FILL, egui::Stroke::NONE)
+    } else {
+        (egui::Color32::TRANSPARENT, egui::Stroke::NONE)
+    }
 }
 
 fn draw_horizontal_divider(ui: &mut egui::Ui) {
@@ -615,7 +729,7 @@ fn build_highlighted_name_job(
     base_color: egui::Color32,
 ) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
-    let font_id = egui::FontId::proportional(12.5);
+    let font_id = egui::FontId::proportional(12.0);
 
     if lowercase_query.is_empty() {
         job.append(name, 0.0, egui::TextFormat::simple(font_id, base_color));
@@ -632,9 +746,11 @@ fn build_highlighted_name_job(
                 egui::TextFormat::simple(font_id.clone(), base_color),
             );
         }
-        let mut match_format = egui::TextFormat::simple(font_id.clone(), MATCH_HIGHLIGHT_TEXT);
-        match_format.background = MATCH_HIGHLIGHT_FILL;
-        job.append(&name[start..end], 0.0, match_format);
+        job.append(
+            &name[start..end],
+            0.0,
+            egui::TextFormat::simple(font_id.clone(), MATCH_HIGHLIGHT_TEXT),
+        );
         if end < name.len() {
             job.append(
                 &name[end..],
@@ -649,19 +765,48 @@ fn build_highlighted_name_job(
     job
 }
 
-fn filter_and_order_entries(lowercase_query: &str) -> Vec<&'static NodeCatalogEntry> {
+fn build_visible_rows(
+    lowercase_query: &str,
+    expanded_categories: &[bool; NodeCategory::ALL.len()],
+) -> Vec<VisibleRow> {
     if lowercase_query.is_empty() {
-        let mut ordered = Vec::with_capacity(NODE_CATALOG.len());
+        let mut rows = Vec::new();
         for &category in NodeCategory::ALL {
-            for entry in NODE_CATALOG {
-                if entry.category == category {
-                    ordered.push(entry);
+            let entries: Vec<_> = NODE_CATALOG
+                .iter()
+                .filter(|entry| entry.category == category)
+                .collect();
+            if entries.is_empty() {
+                continue;
+            }
+            let is_expanded = expanded_categories[category.index()];
+            rows.push(VisibleRow::Category {
+                category,
+                node_count: entries.len(),
+                is_expanded,
+            });
+            if is_expanded {
+                for entry in entries {
+                    rows.push(VisibleRow::Node {
+                        entry,
+                        indented: true,
+                    });
                 }
             }
         }
-        return ordered;
+        return rows;
     }
 
+    filter_and_order_entries(lowercase_query)
+        .into_iter()
+        .map(|entry| VisibleRow::Node {
+            entry,
+            indented: false,
+        })
+        .collect()
+}
+
+fn filter_and_order_entries(lowercase_query: &str) -> Vec<&'static NodeCatalogEntry> {
     let mut scored: Vec<(u8, &'static NodeCatalogEntry)> = NODE_CATALOG
         .iter()
         .filter_map(|entry| score_entry(entry, lowercase_query).map(|score| (score, entry)))
@@ -722,21 +867,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn empty_query_returns_all_entries_grouped_by_category() {
-        let entries = filter_and_order_entries("");
-        assert_eq!(entries.len(), NODE_CATALOG.len());
-
-        let mut seen_categories = Vec::new();
-        for entry in entries {
-            if seen_categories.last() != Some(&entry.category) {
-                assert!(
-                    !seen_categories.contains(&entry.category),
-                    "category {:?} appeared non-contiguously",
-                    entry.category
-                );
-                seen_categories.push(entry.category);
+    fn browse_mode_starts_collapsed_and_expands_selected_category() {
+        let mut expanded = [false; NodeCategory::ALL.len()];
+        let collapsed_rows = build_visible_rows("", &expanded);
+        assert_eq!(collapsed_rows.len(), NodeCategory::ALL.len());
+        assert!(collapsed_rows.iter().all(|row| matches!(
+            row,
+            VisibleRow::Category {
+                is_expanded: false,
+                ..
             }
-        }
+        )));
+
+        expanded[NodeCategory::Math.index()] = true;
+        let expanded_rows = build_visible_rows("", &expanded);
+        assert_eq!(expanded_rows.len(), NodeCategory::ALL.len() + 2);
     }
 
     #[test]
@@ -766,60 +911,63 @@ mod tests {
     }
 
     #[test]
-    fn empty_search_supports_keyboard_navigation_and_enter() {
+    fn highlighted_match_uses_color_without_background_padding() {
+        let job = build_highlighted_name_job("Branch", "a", TEXT_PRIMARY);
+        assert_eq!(job.text, "Branch");
+        assert_eq!(job.sections.len(), 3);
+        assert!(
+            job.sections
+                .iter()
+                .all(|section| section.format.background == egui::Color32::TRANSPARENT)
+        );
+        assert_eq!(job.sections[1].format.color, MATCH_HIGHLIGHT_TEXT);
+    }
+
+    #[test]
+    fn keyboard_unfolds_category_picks_node_and_resets_on_reopen() {
         let mut picker = NodePicker::new();
         picker.open(egui::pos2(200.0, 200.0));
 
         let context = egui::Context::default();
         let viewport_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
-
-        // Down arrow moves from index 0 (Branch) to index 1 (Loop).
-        let mut down_input = egui::RawInput::default();
-        down_input.events.push(egui::Event::Key {
-            key: egui::Key::ArrowDown,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        });
         let mut actions = VecDeque::new();
-        let _ = context.run_ui(down_input, |ui| {
-            picker.show(
-                ui,
-                "main",
-                viewport_rect,
-                &mut actions,
-                egui::pos2(100.0, 50.0),
-            );
-        });
-        assert!(picker.is_open());
-        assert_eq!(picker.highlighted_index, 1);
+
+        let send_key = |picker: &mut NodePicker, actions: &mut VecDeque<_>, key: egui::Key| {
+            let mut input = egui::RawInput::default();
+            input.events.push(egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            });
+            let _ = context.run_ui(input, |ui| {
+                picker.show(ui, "main", viewport_rect, actions, egui::pos2(100.0, 50.0));
+            });
+        };
+
+        // Right arrow expands Flow Control (index 0).
+        send_key(&mut picker, &mut actions, egui::Key::ArrowRight);
+        assert!(picker.expanded_categories[NodeCategory::FlowControl.index()]);
         assert!(actions.is_empty());
 
-        // Enter picks the highlighted node (Loop) and closes the picker.
-        let mut enter_input = egui::RawInput::default();
-        enter_input.events.push(egui::Event::Key {
-            key: egui::Key::Enter,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        });
-        let _ = context.run_ui(enter_input, |ui| {
-            picker.show(
-                ui,
-                "main",
-                viewport_rect,
-                &mut actions,
-                egui::pos2(100.0, 50.0),
-            );
-        });
+        // Down twice moves from Flow Control (0) -> Branch (1) -> Loop (2).
+        send_key(&mut picker, &mut actions, egui::Key::ArrowDown);
+        send_key(&mut picker, &mut actions, egui::Key::ArrowDown);
+        assert_eq!(picker.highlighted_index, 2);
+
+        // Enter picks Loop and closes the picker.
+        send_key(&mut picker, &mut actions, egui::Key::Enter);
         assert!(!picker.is_open());
         assert_eq!(actions.len(), 1);
         assert!(matches!(
             actions.front(),
             Some(GraphViewportAction::PickNode { node_kind, .. }) if node_kind.name() == "loop"
         ));
+
+        // Reopening resets categories to collapsed.
+        picker.open(egui::pos2(200.0, 200.0));
+        assert!(picker.expanded_categories.iter().all(|&is_open| !is_open));
     }
 
     #[test]
