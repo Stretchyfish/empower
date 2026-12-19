@@ -8,28 +8,30 @@ use empower_engine::node_graph::node::{
     },
 };
 
+use crate::studio_context::theme;
+
 use super::{GraphViewportAction, node_widget};
 
 const PICKER_WIDTH: f32 = 286.0;
 const LIST_MAX_HEIGHT: f32 = 268.0;
 const ROW_HEIGHT: f32 = 26.0;
 
-const POPUP_FILL: egui::Color32 = egui::Color32::from_rgb(36, 36, 38);
-const POPUP_STROKE: egui::Color32 = egui::Color32::from_rgb(62, 62, 68);
-const HEADER_FILL: egui::Color32 = egui::Color32::from_rgb(31, 31, 34);
-const FOOTER_FILL: egui::Color32 = egui::Color32::from_rgb(27, 27, 30);
-const DIVIDER_COLOR: egui::Color32 = egui::Color32::from_rgb(51, 51, 56);
-const ROW_HOVER_FILL: egui::Color32 = egui::Color32::from_rgb(47, 47, 52);
-const SELECTED_FILL: egui::Color32 = egui::Color32::from_rgb(80, 58, 40);
-const SELECTED_STROKE: egui::Color32 = egui::Color32::from_rgb(165, 102, 43);
-const MATCH_HIGHLIGHT_FILL: egui::Color32 = egui::Color32::from_rgb(110, 74, 42);
-const MATCH_HIGHLIGHT_TEXT: egui::Color32 = egui::Color32::from_rgb(255, 215, 170);
-const TEXT_PRIMARY: egui::Color32 = egui::Color32::from_rgb(232, 232, 236);
-const TEXT_MUTED: egui::Color32 = egui::Color32::from_rgb(144, 144, 154);
-const TEXT_DESCRIPTION: egui::Color32 = egui::Color32::from_rgb(180, 180, 190);
-const TAG_FILL: egui::Color32 = egui::Color32::from_rgb(46, 46, 52);
-const SELECTED_TAG_FILL: egui::Color32 = egui::Color32::from_rgb(104, 72, 42);
-const SELECTED_TAG_TEXT: egui::Color32 = egui::Color32::from_rgb(247, 199, 151);
+const POPUP_FILL: egui::Color32 = theme::SURFACE_BG;
+const POPUP_STROKE: egui::Color32 = theme::BORDER_STRONG;
+const HEADER_FILL: egui::Color32 = theme::PANEL_BG;
+const FOOTER_FILL: egui::Color32 = theme::FOOTER_BG;
+const DIVIDER_COLOR: egui::Color32 = theme::BORDER_SUBTLE;
+const ROW_HOVER_FILL: egui::Color32 = theme::WIDGET_HOVER_BG;
+const SELECTED_FILL: egui::Color32 = theme::ACCENT_FILL;
+const SELECTED_STROKE: egui::Color32 = theme::ACCENT_STROKE;
+const MATCH_HIGHLIGHT_FILL: egui::Color32 = theme::ACCENT_MATCH_FILL;
+const MATCH_HIGHLIGHT_TEXT: egui::Color32 = theme::ACCENT_MATCH_TEXT;
+const TEXT_PRIMARY: egui::Color32 = theme::TEXT_PRIMARY;
+const TEXT_MUTED: egui::Color32 = theme::TEXT_MUTED;
+const TEXT_DESCRIPTION: egui::Color32 = theme::TEXT_SECONDARY;
+const TAG_FILL: egui::Color32 = theme::WIDGET_BG;
+const SELECTED_TAG_FILL: egui::Color32 = theme::ACCENT_FILL_STRONG;
+const SELECTED_TAG_TEXT: egui::Color32 = theme::ACCENT_TEXT;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum NodeCategory {

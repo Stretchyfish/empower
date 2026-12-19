@@ -52,6 +52,7 @@ fn main() {
         .build_ui(move |ui| {
             if !loaders_installed {
                 egui_extras::install_image_loaders(ui.ctx());
+                empower_studio::studio_context::theme::apply_theme(ui.ctx());
                 loaders_installed = true;
             }
             app.show_ui(ui);
