@@ -153,6 +153,22 @@ pub fn compile_graph(
 
     let mut compiled_graph_context = CompiledGraphContext::new(graph_id);
 
+    if let Some(end_node_key) = node_graph.end_node_key
+        && let Some(end_node) = node_graph.nodes.get(&end_node_key)
+    {
+        for port_key in &end_node.input_port_keys {
+            if node_graph
+                .ports
+                .get(port_key)
+                .is_some_and(|port| port.kind == PortKind::Data)
+            {
+                let register = compiled_graph_context.register_size;
+                compiled_graph_context.output_registers.push(register);
+                compiled_graph_context.register_size += 1;
+            }
+        }
+    }
+
     let compile_chain_result = compile_node_chain(
         &mut compiled_graph_context,
         assets,
@@ -163,14 +179,29 @@ pub fn compile_graph(
 
     compile_chain_result?;
 
-    if let Some(end_node_key) = node_graph.end_node_key {
-        compile_node_chain(
-            &mut compiled_graph_context,
-            assets,
-            node_graph,
-            &end_node_key,
-            &project.state,
-        )?;
+    if node_graph.end_node_key.is_some() {
+        let end_address = compiled_graph_context.instructions.len();
+        let ends_with_end = compiled_graph_context.instructions.last() == Some(&Instruction::End);
+        let targeted_by_jump = compiled_graph_context
+            .instructions
+            .iter()
+            .any(|instruction| {
+                matches!(
+                    instruction,
+                    Instruction::Jump(target)
+                        | Instruction::JumpIfFalse(target, _)
+                        | Instruction::JumpIfTrue(target, _)
+                        | Instruction::Fork(target)
+                        if *target == end_address
+                )
+            });
+
+        // Any execution path in a subgraph that finishes without triggering OutputsNode
+        // simply ends its pointer without firing the caller's downstream trigger.
+        if !ends_with_end || targeted_by_jump {
+            compiled_graph_context
+                .add_instruction(&node_graph.start_node_key, Instruction::EndFork);
+        }
     } else {
         compiled_graph_context.add_instruction(&node_graph.start_node_key, Instruction::End);
     }
@@ -178,14 +209,13 @@ pub fn compile_graph(
     ctx.add_more_graphs_to_build(&compiled_graph_context.additional_graphs_to_compile);
 
     let input_registers = collect_graph_input_registers(&compiled_graph_context, node_graph);
-    let output_registers = collect_graph_output_registers(&compiled_graph_context, node_graph);
 
     let (compiled_graph, trace) = (
         CompiledGraph {
             register_size: compiled_graph_context.register_size,
             instructions: compiled_graph_context.instructions,
             input_registers,
-            output_registers,
+            output_registers: compiled_graph_context.output_registers,
             default_registers: compiled_graph_context.default_registers,
         },
         compiled_graph_context.trace,
@@ -230,6 +260,19 @@ fn compile_node_chain(
 
     let compiled_inputs = allocate_input_port_registers(ctx, node_key, &inputs, node_graph)?;
     let output_register_addresses = allocate_output_port_registers(ctx, &outputs);
+
+    if node_graph.end_node_key == Some(*node_key) {
+        for (compiled_input, target_register) in
+            compiled_inputs.iter().zip(ctx.output_registers.clone())
+        {
+            if compiled_input.register != target_register {
+                ctx.add_instruction(
+                    node_key,
+                    Instruction::Copy(compiled_input.register, target_register),
+                );
+            }
+        }
+    }
 
     let node_compile_plan = node.kind.compile(
         &compiled_inputs,
@@ -521,31 +564,6 @@ fn collect_graph_input_registers(
         .collect()
 }
 
-fn collect_graph_output_registers(
-    ctx: &CompiledGraphContext,
-    node_graph: &NodeGraph,
-) -> Vec<RegisterAddress> {
-    let Some(end_node_key) = node_graph.end_node_key else {
-        return Vec::new();
-    };
-    let Some(end_node) = node_graph.nodes.get(&end_node_key) else {
-        return Vec::new();
-    };
-
-    end_node
-        .input_port_keys
-        .iter()
-        .filter_map(|port_key| {
-            let port = node_graph.ports.get(port_key)?;
-            if port.kind != PortKind::Data {
-                return None;
-            }
-            let source_port_key = node_graph.connections_in.get(port_key).unwrap_or(port_key);
-            ctx.allocated_ports.get(source_port_key).copied()
-        })
-        .collect()
-}
-
 fn allocate_input_port_registers(
     ctx: &mut CompiledGraphContext,
     node_key: &NodeGraphKey,
@@ -570,21 +588,25 @@ fn allocate_input_port_registers(
                 )
             })?;
 
-            let register = ctx.register_size;
+            let register = if let Some(&existing) = ctx.allocated_ports.get(&port.key) {
+                existing
+            } else {
+                let allocated = ctx.register_size;
+                ctx.allocated_ports.insert(port.key, allocated);
+                ctx.register_size += 1;
+                allocated
+            };
+
             ctx.add_instruction(
                 node_key,
                 Instruction::SetConst(register, default_value.clone()),
             );
-
-            ctx.allocated_ports.insert(port.key, register);
 
             compiled_inputs.push(CompiledInput {
                 register,
                 value_type: port.single_compatible_type(),
                 is_connected: false,
             });
-
-            ctx.register_size += 1;
 
             continue;
         }
@@ -679,6 +701,7 @@ pub struct CompiledGraphContext {
 
     pub register_size: i32,
     pub instructions: Vec<Instruction>,
+    pub output_registers: Vec<RegisterAddress>,
     pub default_registers: Vec<(RegisterAddress, Value)>,
 
     pub additional_graphs_to_compile: Vec<AssetId>,
@@ -695,6 +718,7 @@ impl CompiledGraphContext {
 
             register_size: 0,
             instructions: Vec::new(),
+            output_registers: Vec::new(),
             default_registers: Vec::new(),
 
             additional_graphs_to_compile: Vec::new(),

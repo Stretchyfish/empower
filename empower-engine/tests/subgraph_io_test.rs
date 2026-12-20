@@ -97,7 +97,12 @@ fn sub_graph_passes_inputs_and_returns_outputs_downstream() {
         let outputs_handle = sub_graph.get_node_handle(outputs_key);
         let formula = sub_graph.add_node(FormulaNode::from_expression("x * gain + 1"), None);
 
-        // No execution wire to OutputsNode needed: OutputsNode triggers automatically on completion.
+        sub_graph
+            .add_connection(
+                &inputs_handle.output_port_keys[0],
+                &outputs_handle.input_port_keys[0],
+            )
+            .unwrap();
         sub_graph
             .add_connection(
                 &inputs_handle.output_port_keys[1],
@@ -113,7 +118,7 @@ fn sub_graph_passes_inputs_and_returns_outputs_downstream() {
         sub_graph
             .add_connection(
                 &formula.output_port_keys[0],
-                &outputs_handle.input_port_keys[0],
+                &outputs_handle.input_port_keys[1],
             )
             .unwrap();
 
@@ -192,10 +197,13 @@ fn sub_graph_executes_synchronously_inside_ranged_loop() {
         let formula = sub_graph.add_node(FormulaNode::from_expression("n * 2"), None);
 
         sub_graph
+            .add_connection(&inputs.output_port_keys[0], &outputs.input_port_keys[0])
+            .unwrap();
+        sub_graph
             .add_connection(&inputs.output_port_keys[1], &formula.input_port_keys[0])
             .unwrap();
         sub_graph
-            .add_connection(&formula.output_port_keys[0], &outputs.input_port_keys[0])
+            .add_connection(&formula.output_port_keys[0], &outputs.input_port_keys[1])
             .unwrap();
 
         SubGraphNode::from(double_graph_id, sub_graph)
@@ -278,7 +286,9 @@ fn forked_consumer_samples_execution_producer_without_recompiling_it() {
 
         let inputs = sub.get_node_handle(inputs_key);
         let outputs = sub.get_node_handle(outputs_key);
-        sub.add_connection(&inputs.output_port_keys[1], &outputs.input_port_keys[0])
+        sub.add_connection(&inputs.output_port_keys[0], &outputs.input_port_keys[0])
+            .unwrap();
+        sub.add_connection(&inputs.output_port_keys[1], &outputs.input_port_keys[1])
             .unwrap();
 
         SubGraphNode::from(echo_id, sub)
@@ -448,7 +458,9 @@ fn sub_graph_branch_with_shared_pure_data_node_returns_safely_on_both_paths() {
                 .unwrap();
             sub.add_connection(&inputs.output_port_keys[2], &formula.input_port_keys[0])
                 .unwrap();
-            // True branch pulls `formula` into `branch_print`, while false branch does nothing.
+            // True branch pulls `formula` into `branch_print`, while false branch triggers `outputs`
+            // directly (testing both that `formula` is still evaluated on the false branch and that
+            // untriggered `outputs` on the true branch does not resume the caller).
             sub.add_connection(
                 &branch.output_port_keys[0],
                 &branch_print.input_port_keys[0],
@@ -459,8 +471,9 @@ fn sub_graph_branch_with_shared_pure_data_node_returns_safely_on_both_paths() {
                 &branch_print.input_port_keys[1],
             )
             .unwrap();
-            // OutputsNode also reads `formula`; must still evaluate cleanly when false branch runs!
-            sub.add_connection(&formula.output_port_keys[0], &outputs.input_port_keys[0])
+            sub.add_connection(&branch.output_port_keys[1], &outputs.input_port_keys[0])
+                .unwrap();
+            sub.add_connection(&formula.output_port_keys[0], &outputs.input_port_keys[1])
                 .unwrap();
 
             SubGraphNode::from(branched_id, sub)
@@ -494,11 +507,9 @@ fn sub_graph_branch_with_shared_pure_data_node_returns_safely_on_both_paths() {
 
         let (outputs, error) = run_project(&mut project);
         assert!(error.is_none(), "failed when allow_branch={allow_branch}");
-        if allow_branch {
-            assert_eq!(outputs, vec!["14.0", "14.0"]);
-        } else {
-            assert_eq!(outputs, vec!["14.0"]);
-        }
+        // True branch prints inside subgraph and does not trigger OutputsNode (so caller print doesn't run).
+        // False branch skips branch_print and triggers OutputsNode (so caller print outputs "14.0").
+        assert_eq!(outputs, vec!["14.0"]);
     }
 }
 
@@ -664,15 +675,17 @@ fn renaming_interface_ports_preserves_internal_and_external_connections() {
         let outputs = sub.get_node_handle(outputs_key);
         let formula = sub.add_node(FormulaNode::from_expression("x * 2"), None);
 
+        sub.add_connection(&inputs.output_port_keys[0], &outputs.input_port_keys[0])
+            .unwrap();
         sub.add_connection(&inputs.output_port_keys[1], &formula.input_port_keys[0])
             .unwrap();
-        sub.add_connection(&formula.output_port_keys[0], &outputs.input_port_keys[0])
+        sub.add_connection(&formula.output_port_keys[0], &outputs.input_port_keys[1])
             .unwrap();
 
         (
             SubGraphNode::from(sub_id, sub),
             formula.input_port_keys[0],
-            outputs.input_port_keys[0],
+            outputs.input_port_keys[1],
         )
     };
 
@@ -936,13 +949,15 @@ fn zero_iteration_loop_with_shared_pure_data_node_returns_safely() {
 
         sub.add_connection(&inputs.output_port_keys[0], &loop_node.input_port_keys[0])
             .unwrap();
+        sub.add_connection(&inputs.output_port_keys[0], &outputs.input_port_keys[0])
+            .unwrap();
         sub.add_connection(&inputs.output_port_keys[1], &formula.input_port_keys[0])
             .unwrap();
         sub.add_connection(&loop_node.output_port_keys[0], &print.input_port_keys[0])
             .unwrap();
         sub.add_connection(&formula.output_port_keys[0], &print.input_port_keys[1])
             .unwrap();
-        sub.add_connection(&formula.output_port_keys[0], &outputs.input_port_keys[0])
+        sub.add_connection(&formula.output_port_keys[0], &outputs.input_port_keys[1])
             .unwrap();
 
         SubGraphNode::from(sub_id, sub)

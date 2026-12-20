@@ -204,9 +204,15 @@ fn test_subgraph_compile() {
             let print_node_handle = function_graph.add_node(PrintNode, None);
 
             let start_node_handle = function_graph.get_node_handle(function_graph.start_node_key);
+            let end_node_handle =
+                function_graph.get_node_handle(function_graph.end_node_key.unwrap());
             let _ = function_graph.add_connection(
                 &start_node_handle.output_port_keys[0],
                 &print_node_handle.input_port_keys[0],
+            );
+            let _ = function_graph.add_connection(
+                &print_node_handle.output_port_keys[0],
+                &end_node_handle.input_port_keys[0],
             );
 
             SubGraphNode::from(function_graph_id, function_graph)
@@ -251,6 +257,7 @@ fn test_subgraph_compile() {
         compiled_function_graph.instructions[1],
         Instruction::Print(0)
     );
+    assert_eq!(compiled_function_graph.instructions.len(), 3);
     assert_eq!(compiled_function_graph.instructions[2], Instruction::End);
 }
 

@@ -40,13 +40,16 @@ impl NodeKind for OutputsNode {
         vec![SettingsKind::PortList {
             add_label: "+ add output",
             direction: PortDirection::Input,
-            port_start_index: 0,
+            port_start_index: 1,
             ports: &mut self.ports,
         }]
     }
 
     fn input_port_definitions(&self) -> Vec<PortDefinition> {
-        self.ports.clone()
+        let mut definitions = Vec::with_capacity(self.ports.len() + 1);
+        definitions.push(PortDefinition::new_input_execution_port(""));
+        definitions.extend(self.ports.iter().cloned());
+        definitions
     }
 
     fn output_port_definitions(&self) -> Vec<PortDefinition> {

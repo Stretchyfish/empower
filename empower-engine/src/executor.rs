@@ -406,43 +406,24 @@ impl Executor {
         if frame.pointers.is_empty() {
             let removed_frame = self.frames.remove(frame_position);
             if let Some(caller) = removed_frame.caller {
-                if caller.output_registers.is_empty() {
-                    // Subgraphs with no data outputs can finish without `End` and resume
-                    // the caller cleanly.
-                    if let Some(caller_frame) = self
-                        .frames
-                        .iter_mut()
-                        .find(|frame| frame.id == caller.frame_id)
-                        && let Some(waiting_pointer) =
-                            caller_frame.pointers.iter_mut().find(|pointer| {
-                                matches!(
-                                    pointer.state,
-                                    InstructionPointerState::WaitingForFrame(id) if id == frame_id
-                                )
-                            })
-                    {
-                        waiting_pointer.state = InstructionPointerState::Running;
-                    }
-                } else {
-                    // If the child exited without emitting required outputs, stop the waiting
-                    // caller pointer rather than continuing with uninitialized output registers.
-                    let waiting_pointer_id = self
-                        .frames
-                        .iter()
-                        .find(|frame| frame.id == caller.frame_id)
-                        .and_then(|caller_frame| {
-                            caller_frame.pointers.iter().find_map(|pointer| {
-                                matches!(
-                                    pointer.state,
-                                    InstructionPointerState::WaitingForFrame(id) if id == frame_id
-                                )
-                                .then_some(pointer.id)
-                            })
-                        });
+                // Frame finished without executing `Instruction::End` (e.g., OutputsNode was
+                // never triggered), so stop the waiting caller pointer rather than continuing.
+                let waiting_pointer_id = self
+                    .frames
+                    .iter()
+                    .find(|frame| frame.id == caller.frame_id)
+                    .and_then(|caller_frame| {
+                        caller_frame.pointers.iter().find_map(|pointer| {
+                            matches!(
+                                pointer.state,
+                                InstructionPointerState::WaitingForFrame(id) if id == frame_id
+                            )
+                            .then_some(pointer.id)
+                        })
+                    });
 
-                    if let Some(waiting_pointer_id) = waiting_pointer_id {
-                        self.remove_pointer_by_id(caller.frame_id, waiting_pointer_id);
-                    }
+                if let Some(waiting_pointer_id) = waiting_pointer_id {
+                    self.remove_pointer_by_id(caller.frame_id, waiting_pointer_id);
                 }
             }
         }
