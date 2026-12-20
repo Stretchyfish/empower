@@ -172,18 +172,20 @@ pub fn compile_graph(
             &project.state,
         )?;
     } else {
-        compiled_graph_context.add_instruction(&node_graph.start_node_key, Instruction::Return);
+        compiled_graph_context.add_instruction(&node_graph.start_node_key, Instruction::End);
     }
 
     ctx.add_more_graphs_to_build(&compiled_graph_context.additional_graphs_to_compile);
 
     let input_registers = collect_graph_input_registers(&compiled_graph_context, node_graph);
+    let output_registers = collect_graph_output_registers(&compiled_graph_context, node_graph);
 
     let (compiled_graph, trace) = (
         CompiledGraph {
             register_size: compiled_graph_context.register_size,
             instructions: compiled_graph_context.instructions,
             input_registers,
+            output_registers,
             default_registers: compiled_graph_context.default_registers,
         },
         compiled_graph_context.trace,
@@ -412,7 +414,7 @@ fn compile_nodes_connected_to_port(
 
         compile_node_chain(ctx, assets, node_graph, connected_node_key, project_state)?;
 
-        ctx.add_instruction(node_key, Instruction::Return);
+        ctx.add_instruction(node_key, Instruction::EndFork);
 
         ctx.patch_jump_instruction(&jump_instruction_address, &ctx.instructions.len());
     }
@@ -515,6 +517,31 @@ fn collect_graph_input_registers(
                 return None;
             }
             ctx.allocated_ports.get(port_key).copied()
+        })
+        .collect()
+}
+
+fn collect_graph_output_registers(
+    ctx: &CompiledGraphContext,
+    node_graph: &NodeGraph,
+) -> Vec<RegisterAddress> {
+    let Some(end_node_key) = node_graph.end_node_key else {
+        return Vec::new();
+    };
+    let Some(end_node) = node_graph.nodes.get(&end_node_key) else {
+        return Vec::new();
+    };
+
+    end_node
+        .input_port_keys
+        .iter()
+        .filter_map(|port_key| {
+            let port = node_graph.ports.get(port_key)?;
+            if port.kind != PortKind::Data {
+                return None;
+            }
+            let source_port_key = node_graph.connections_in.get(port_key).unwrap_or(port_key);
+            ctx.allocated_ports.get(source_port_key).copied()
         })
         .collect()
 }
@@ -731,6 +758,8 @@ pub struct CompiledGraph {
     #[serde(default)]
     pub input_registers: Vec<RegisterAddress>,
     #[serde(default)]
+    pub output_registers: Vec<RegisterAddress>,
+    #[serde(default)]
     pub default_registers: Vec<(RegisterAddress, Value)>,
 }
 
@@ -740,6 +769,7 @@ impl CompiledGraph {
             register_size: 0,
             instructions: Vec::new(),
             input_registers: Vec::new(),
+            output_registers: Vec::new(),
             default_registers: Vec::new(),
         }
     }
@@ -749,6 +779,7 @@ impl CompiledGraph {
             register_size,
             instructions,
             input_registers: Vec::new(),
+            output_registers: Vec::new(),
             default_registers: Vec::new(),
         }
     }
@@ -758,6 +789,7 @@ impl CompiledGraph {
             register_size: ctx.register_size,
             instructions: ctx.instructions,
             input_registers: Vec::new(),
+            output_registers: Vec::new(),
             default_registers: ctx.default_registers,
         }
     }

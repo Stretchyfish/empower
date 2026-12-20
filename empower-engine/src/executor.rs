@@ -259,6 +259,7 @@ impl Executor {
                 let step_result = execute_instruction(
                     next_instruction,
                     &self.program,
+                    &graph.output_registers,
                     &mut self.window_manager,
                     &mut self.next_frame_id,
                     frame.id,
@@ -340,43 +341,36 @@ impl Executor {
                 ExecutionAction::RemovePointer(frame_id, pointer_id) => {
                     self.remove_pointer_by_id(frame_id, pointer_id);
                 }
-                ExecutionAction::ReturnOutputs {
-                    frame_id,
-                    pointer_id,
-                    values,
-                } => {
-                    // Take `caller` before removing the pointer so `remove_pointer_by_id`
-                    // knows this frame returned normally rather than exiting abnormally.
-                    let caller = self
-                        .frames
-                        .iter_mut()
-                        .find(|frame| frame.id == frame_id)
-                        .and_then(|frame| frame.caller.take());
-
-                    if let Some(caller) = caller
-                        && let Some(caller_frame) = self
-                            .frames
-                            .iter_mut()
-                            .find(|frame| frame.id == caller.frame_id)
+                ExecutionAction::EndFrame { frame_id, values } => {
+                    if let Some(frame_position) =
+                        self.frames.iter().position(|frame| frame.id == frame_id)
                     {
-                        for (register_address, value) in
-                            caller.output_registers.into_iter().zip(values)
+                        let removed_frame = self.frames.remove(frame_position);
+
+                        if let Some(caller) = removed_frame.caller
+                            && let Some(caller_frame) = self
+                                .frames
+                                .iter_mut()
+                                .find(|frame| frame.id == caller.frame_id)
                         {
-                            caller_frame.value_registers.insert(register_address, value);
-                        }
-                        if let Some(waiting_pointer) =
-                            caller_frame.pointers.iter_mut().find(|pointer| {
-                                matches!(
-                                    pointer.state,
-                                    InstructionPointerState::WaitingForFrame(id) if id == frame_id
-                                )
-                            })
-                        {
-                            waiting_pointer.state = InstructionPointerState::Running;
+                            for (register_address, value) in
+                                caller.output_registers.into_iter().zip(values)
+                            {
+                                caller_frame.value_registers.insert(register_address, value);
+                            }
+                            if let Some(waiting_pointer) =
+                                caller_frame.pointers.iter_mut().find(|pointer| {
+                                    matches!(
+                                        pointer.state,
+                                        InstructionPointerState::WaitingForFrame(id)
+                                            if id == frame_id
+                                    )
+                                })
+                            {
+                                waiting_pointer.state = InstructionPointerState::Running;
+                            }
                         }
                     }
-
-                    self.remove_pointer_by_id(frame_id, pointer_id);
                 }
             }
         }
@@ -413,8 +407,7 @@ impl Executor {
             let removed_frame = self.frames.remove(frame_position);
             if let Some(caller) = removed_frame.caller {
                 if caller.output_registers.is_empty() {
-                    // Subgraphs with no data outputs (including legacy StartNode graphs with
-                    // `end_node_key: None`) can return via `Instruction::Return` and resume
+                    // Subgraphs with no data outputs can finish without `End` and resume
                     // the caller cleanly.
                     if let Some(caller_frame) = self
                         .frames
@@ -465,6 +458,7 @@ enum StepControl {
 fn execute_instruction(
     instruction: &Instruction,
     program: &Program,
+    graph_output_registers: &[RegisterAddress],
     window_manager: &mut WindowManager,
     next_frame_id: &mut FrameId,
     frame_id: FrameId,
@@ -504,21 +498,15 @@ fn execute_instruction(
 
             execution_output.outputs.push(text);
         }
-        Instruction::Return => {
-            execution_actions.push(ExecutionAction::RemovePointer(frame_id, pointer.id));
-        }
-        Instruction::ReturnOutputs(output_register_addresses) => {
-            let mut values = Vec::with_capacity(output_register_addresses.len());
-            for register_address in output_register_addresses {
-                values.push(
-                    read_register(value_registers, register_address, "ReturnOutputs")?.clone(),
-                );
+        Instruction::End => {
+            let mut values = Vec::with_capacity(graph_output_registers.len());
+            for register_address in graph_output_registers {
+                values.push(read_register(value_registers, register_address, "End")?.clone());
             }
-            execution_actions.push(ExecutionAction::ReturnOutputs {
-                frame_id,
-                pointer_id: pointer.id,
-                values,
-            });
+            execution_actions.push(ExecutionAction::EndFrame { frame_id, values });
+        }
+        Instruction::EndFork => {
+            execution_actions.push(ExecutionAction::RemovePointer(frame_id, pointer.id));
         }
         Instruction::JumpIfFalse(instruction_address, register_address) => {
             if !read_bool_register(value_registers, register_address, "JumpIfFalse")? {
@@ -579,7 +567,7 @@ fn execute_instruction(
                 child_frame_id,
                 *graph_id,
                 Some(compiled_child),
-                Some(CallerContinuation {
+                Some(SubGraphCaller {
                     frame_id,
                     output_registers: output_registers.clone(),
                 }),
@@ -754,7 +742,7 @@ fn execute_instruction(
     Ok(StepControl::Advance)
 }
 
-struct CallerContinuation {
+struct SubGraphCaller {
     frame_id: FrameId,
     output_registers: Vec<RegisterAddress>,
 }
@@ -765,7 +753,7 @@ pub struct GraphFrame {
     value_registers: HashMap<i32, Value>,
     pointers: Vec<InstructionPointer>,
     next_pointer_id: PointerId,
-    caller: Option<CallerContinuation>,
+    caller: Option<SubGraphCaller>,
     call_depth: usize,
 }
 
@@ -774,7 +762,7 @@ impl GraphFrame {
         id: FrameId,
         graph_id: AssetId,
         compiled_graph: Option<&CompiledGraph>,
-        caller: Option<CallerContinuation>,
+        caller: Option<SubGraphCaller>,
         call_depth: usize,
     ) -> Self {
         let mut value_registers = HashMap::new();
@@ -981,9 +969,8 @@ enum ExecutionAction {
     AddFrame(GraphFrame),
     AddPointer(FrameId, PointerId, InstructionAddress),
     RemovePointer(FrameId, PointerId),
-    ReturnOutputs {
+    EndFrame {
         frame_id: FrameId,
-        pointer_id: PointerId,
         values: Vec<Value>,
     },
 }

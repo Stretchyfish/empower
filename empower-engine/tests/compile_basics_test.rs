@@ -38,7 +38,7 @@ fn test_print_compile() {
         Instruction::SetConst(0, Value::Integer(0))
     );
     assert_eq!(compiled_graph.instructions[1], Instruction::Print(0));
-    assert_eq!(compiled_graph.instructions[2], Instruction::Return);
+    assert_eq!(compiled_graph.instructions[2], Instruction::End);
 }
 
 #[test]
@@ -74,7 +74,7 @@ fn test_branch_compile() {
         Instruction::JumpIfFalse(3, 0)
     );
     assert_eq!(compiled_graph.instructions[2], Instruction::Jump(3));
-    assert_eq!(compiled_graph.instructions[3], Instruction::Return);
+    assert_eq!(compiled_graph.instructions[3], Instruction::End);
 }
 
 #[test]
@@ -132,7 +132,7 @@ fn test_loop_forever_compile() {
     let compiled_graph = program.compiled_graphs.get(&project.entry_graph).unwrap();
 
     assert_eq!(compiled_graph.instructions[0], Instruction::Jump(0));
-    assert_eq!(compiled_graph.instructions[1], Instruction::Return);
+    assert_eq!(compiled_graph.instructions[1], Instruction::End);
 }
 
 #[test]
@@ -182,7 +182,7 @@ fn test_loop_ranged_compile() {
     );
     assert_eq!(compiled_graph.instructions[6], Instruction::Add(4, 1, 4));
     assert_eq!(compiled_graph.instructions[7], Instruction::Jump(4));
-    assert_eq!(compiled_graph.instructions[8], Instruction::Return);
+    assert_eq!(compiled_graph.instructions[8], Instruction::End);
 }
 
 #[test]
@@ -241,7 +241,7 @@ fn test_subgraph_compile() {
             output_registers: Vec::new(),
         }
     );
-    assert_eq!(compiled_entry_graph.instructions[1], Instruction::Return);
+    assert_eq!(compiled_entry_graph.instructions[1], Instruction::End);
 
     assert_eq!(
         compiled_function_graph.instructions[0],
@@ -251,10 +251,7 @@ fn test_subgraph_compile() {
         compiled_function_graph.instructions[1],
         Instruction::Print(0)
     );
-    assert_eq!(
-        compiled_function_graph.instructions[2],
-        Instruction::ReturnOutputs(Vec::new())
-    );
+    assert_eq!(compiled_function_graph.instructions[2], Instruction::End);
 }
 
 #[test]
@@ -314,7 +311,7 @@ fn test_image_feeds_visualize_compile() {
         Instruction::SetConst(0, Value::Image(Some(image_asset_id)))
     );
     assert_eq!(instructions[1], Instruction::ShowImage(0));
-    assert_eq!(instructions[2], Instruction::Return);
+    assert_eq!(instructions[2], Instruction::End);
 }
 
 #[test]
@@ -346,7 +343,7 @@ fn test_math_function_feeds_visualize_compile() {
         Instruction::CreateMathFunction { output: 0, .. }
     ));
     assert_eq!(instructions[1], Instruction::ShowMathGraph(0));
-    assert_eq!(instructions[2], Instruction::Return);
+    assert_eq!(instructions[2], Instruction::End);
 }
 
 #[test]
@@ -385,7 +382,7 @@ fn test_list_feeds_visualize_compile() {
     );
     assert_eq!(instructions[2], Instruction::CreateList(vec![0, 1], 2));
     assert_eq!(instructions[3], Instruction::ShowMathGraph(2));
-    assert_eq!(instructions[4], Instruction::Return);
+    assert_eq!(instructions[4], Instruction::End);
 }
 
 #[test]
@@ -481,5 +478,5 @@ fn test_read_file_as_asset_compile() {
         compiled_graph.instructions[0],
         Instruction::ReadAsset(0, asset_id)
     );
-    assert_eq!(compiled_graph.instructions[1], Instruction::Return);
+    assert_eq!(compiled_graph.instructions[1], Instruction::End);
 }

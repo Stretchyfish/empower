@@ -55,15 +55,13 @@ impl NodeKind for OutputsNode {
 
     fn compile(
         &self,
-        inputs: &[CompiledInput],
+        _: &[CompiledInput],
         _: &[RegisterAddress],
         _: &Assets,
         _: &ProjectState,
     ) -> Result<CompilePlan, String> {
         Ok(CompilePlan {
-            steps: vec![CompilePlanStep::Emit(Instruction::ReturnOutputs(
-                inputs.iter().map(|input| input.register).collect(),
-            ))],
+            steps: vec![CompilePlanStep::Emit(Instruction::End)],
         })
     }
 }
