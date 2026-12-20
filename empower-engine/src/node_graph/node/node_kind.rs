@@ -10,10 +10,18 @@ use crate::{
 
 mod start_node;
 pub use start_node::StartNode;
+mod end_node;
+pub use end_node::EndNode;
+mod inputs_node;
+pub use inputs_node::InputsNode;
+mod outputs_node;
+pub use outputs_node::OutputsNode;
 mod print_node;
 pub use print_node::PrintNode;
 mod branch_node;
 pub use branch_node::BranchNode;
+mod sequence_node;
+pub use sequence_node::SequenceNode;
 mod loop_node;
 pub use loop_node::LoopNode;
 mod wait_node;

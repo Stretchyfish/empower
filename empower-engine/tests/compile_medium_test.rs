@@ -50,5 +50,5 @@ fn test_loop_wait_print_compilation() {
     );
     assert_eq!(compiled_graph.instructions[3], Instruction::Print(1));
     assert_eq!(compiled_graph.instructions[4], Instruction::Jump(0));
-    assert_eq!(compiled_graph.instructions[5], Instruction::Return);
+    assert_eq!(compiled_graph.instructions[5], Instruction::End);
 }

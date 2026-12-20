@@ -95,6 +95,7 @@ pub fn show(
     port_has_connection: &bool,
     connected_value_type: Option<ValueType>,
     active_drag_port: Option<&Port>,
+    hide_label_and_editor: bool,
     graph_viewport_title: &String,
     graph_viewport_action: &mut VecDeque<GraphViewportAction>,
     layout: &NodeLayout,
@@ -194,6 +195,10 @@ pub fn show(
         cached_editable_port_value.insert(*port_key, EditablePortValue::from(port));
     } else if matches!(EditablePortValue::from(port), EditablePortValue::None) {
         cached_editable_port_value.insert(*port_key, EditablePortValue::None);
+    }
+
+    if hide_label_and_editor {
+        return;
     }
 
     let port_text_position = port_position

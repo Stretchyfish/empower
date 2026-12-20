@@ -1,4 +1,7 @@
-use crate::assets::{AssetId, AssetKind};
+use crate::{
+    assets::{AssetId, AssetKind},
+    node_graph::port::{PortDefinition, PortDirection, PortKind},
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RichTextMode {
@@ -44,6 +47,13 @@ pub enum SettingsKind<'a> {
     OpenGraph {
         graph_id: AssetId,
     },
+    PortList {
+        add_label: &'a str,
+        direction: PortDirection,
+        port_kind: PortKind,
+        port_start_index: usize,
+        ports: &'a mut Vec<PortDefinition>,
+    },
 }
 
 impl SettingsKind<'_> {
@@ -57,6 +67,7 @@ impl SettingsKind<'_> {
             SettingsKind::Choice { .. } => 50.0,
             SettingsKind::Asset { .. } => 50.0,
             SettingsKind::OpenGraph { .. } => 50.0,
+            SettingsKind::PortList { .. } => 50.0,
         }
     }
 }

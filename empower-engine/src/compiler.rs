@@ -98,6 +98,20 @@ pub struct CompileResult {
 }
 
 pub fn compile(project: &mut Project, settings: &CompileSettings) -> Result<CompileResult, String> {
+    let Some(entry_graph) = project.assets.get_node_graph(&project.entry_graph) else {
+        return Err(format!(
+            "Entry graph '{}' was not found",
+            project.entry_graph
+        ));
+    };
+
+    if !entry_graph.is_entry_graph() {
+        return Err(format!(
+            "Entry graph '{}' must start with a start node",
+            entry_graph.name
+        ));
+    }
+
     let mut ctx = CompilerContext::new_with_graph_to_compile(project.entry_graph, settings.traced);
 
     loop {
@@ -139,6 +153,30 @@ pub fn compile_graph(
 
     let mut compiled_graph_context = CompiledGraphContext::new(graph_id);
 
+    if let Some(end_node_key) = node_graph.end_node_key
+        && let Some(end_node) = node_graph.nodes.get(&end_node_key)
+    {
+        for port_key in &end_node.input_port_keys {
+            if let Some(port) = node_graph.ports.get(port_key)
+                && port.kind == PortKind::Data
+            {
+                let register = compiled_graph_context.register_size;
+                compiled_graph_context.output_registers.push(register);
+                if let Some(default_value) = port.value.clone().or_else(|| {
+                    port.compatible_types
+                        .first()
+                        .copied()
+                        .map(crate::value::ValueType::default_value)
+                }) {
+                    compiled_graph_context
+                        .default_registers
+                        .push((register, default_value));
+                }
+                compiled_graph_context.register_size += 1;
+            }
+        }
+    }
+
     let compile_chain_result = compile_node_chain(
         &mut compiled_graph_context,
         assets,
@@ -149,15 +187,45 @@ pub fn compile_graph(
 
     compile_chain_result?;
 
-    compiled_graph_context.add_instruction(&node_graph.start_node_key, Instruction::Return);
+    if node_graph.end_node_key.is_some() {
+        let end_address = compiled_graph_context.instructions.len();
+        let ends_with_end = compiled_graph_context.instructions.last() == Some(&Instruction::End);
+        let targeted_by_jump = compiled_graph_context
+            .instructions
+            .iter()
+            .any(|instruction| {
+                matches!(
+                    instruction,
+                    Instruction::Jump(target)
+                        | Instruction::JumpIfFalse(target, _)
+                        | Instruction::JumpIfTrue(target, _)
+                        | Instruction::Fork(target)
+                        if *target == end_address
+                )
+            });
+
+        // Any execution path in a subgraph that finishes without triggering OutputsNode
+        // simply ends its pointer without firing the caller's downstream trigger.
+        if !ends_with_end || targeted_by_jump {
+            compiled_graph_context
+                .add_instruction(&node_graph.start_node_key, Instruction::EndFork);
+        }
+    } else {
+        compiled_graph_context.add_instruction(&node_graph.start_node_key, Instruction::End);
+    }
 
     ctx.add_more_graphs_to_build(&compiled_graph_context.additional_graphs_to_compile);
 
+    let input_registers = collect_graph_input_registers(&compiled_graph_context, node_graph);
+
     let (compiled_graph, trace) = (
-        CompiledGraph::from(
-            compiled_graph_context.register_size,
-            compiled_graph_context.instructions,
-        ),
+        CompiledGraph {
+            register_size: compiled_graph_context.register_size,
+            instructions: compiled_graph_context.instructions,
+            input_registers,
+            output_registers: compiled_graph_context.output_registers,
+            default_registers: compiled_graph_context.default_registers,
+        },
         compiled_graph_context.trace,
     );
 
@@ -201,6 +269,19 @@ fn compile_node_chain(
     let compiled_inputs = allocate_input_port_registers(ctx, node_key, &inputs, node_graph)?;
     let output_register_addresses = allocate_output_port_registers(ctx, &outputs);
 
+    if node_graph.end_node_key == Some(*node_key) {
+        for (compiled_input, target_register) in
+            compiled_inputs.iter().zip(ctx.output_registers.clone())
+        {
+            if compiled_input.register != target_register {
+                ctx.add_instruction(
+                    node_key,
+                    Instruction::Copy(compiled_input.register, target_register),
+                );
+            }
+        }
+    }
+
     let node_compile_plan = node.kind.compile(
         &compiled_inputs,
         &output_register_addresses,
@@ -210,18 +291,42 @@ fn compile_node_chain(
 
     let mut labels: HashMap<&'static str, InstructionAddress> = HashMap::new();
     let mut pending_jumps: HashMap<&'static str, Vec<InstructionAddress>> = HashMap::new();
+    let has_conditional_control_flow = node_compile_plan.steps.iter().any(|step| {
+        matches!(
+            step,
+            CompilePlanStep::JumpIfFalse(_, _) | CompilePlanStep::JumpIfTrue(_, _)
+        )
+    });
 
     for step in node_compile_plan.steps {
         match step {
             CompilePlanStep::Emit(instruction) => ctx.add_instruction(node_key, instruction),
-            CompilePlanStep::CompileFromOutput(port_index) => compile_nodes_connected_to_port(
-                ctx,
-                assets,
-                node_graph,
-                &node.output_port_keys[port_index],
-                node_key,
-                project_state,
-            )?,
+            CompilePlanStep::CompileFromOutput(port_index) => {
+                let pre_branch_ports = has_conditional_control_flow
+                    .then(|| ctx.allocated_ports.keys().copied().collect::<HashSet<_>>());
+
+                compile_nodes_connected_to_port(
+                    ctx,
+                    assets,
+                    node_graph,
+                    &node.output_port_keys[port_index],
+                    node_key,
+                    project_state,
+                )?;
+
+                // Pure data nodes compiled inside a conditional branch or 0-iteration loop
+                // do not dominate code after the branch/loop, so do not reuse their registers
+                // outside that scope.
+                if let Some(pre_branch_ports) = pre_branch_ports {
+                    ctx.allocated_ports.retain(|port_key, _| {
+                        pre_branch_ports.contains(port_key)
+                            || node_graph
+                                .ports
+                                .get(port_key)
+                                .is_some_and(|port| is_execution_node(node_graph, &port.node_key))
+                    });
+                }
+            }
             CompilePlanStep::QueueGraph(graph_id) => {
                 ctx.additional_graphs_to_compile.push(graph_id)
             }
@@ -360,7 +465,7 @@ fn compile_nodes_connected_to_port(
 
         compile_node_chain(ctx, assets, node_graph, connected_node_key, project_state)?;
 
-        ctx.add_instruction(node_key, Instruction::Return);
+        ctx.add_instruction(node_key, Instruction::EndFork);
 
         ctx.patch_jump_instruction(&jump_instruction_address, &ctx.instructions.len());
     }
@@ -420,10 +525,51 @@ fn check_if_node_needs_another_node_compiled_first(
 
         let output_port = node_graph.ports.get(connected_output_port_key).unwrap();
 
+        if is_execution_node(node_graph, &output_port.node_key) {
+            continue;
+        }
+
         return Some(output_port.node_key);
     }
 
     None
+}
+
+fn is_execution_node(node_graph: &NodeGraph, node_key: &NodeGraphKey) -> bool {
+    let Some(node) = node_graph.nodes.get(node_key) else {
+        return false;
+    };
+
+    node.input_port_keys
+        .iter()
+        .chain(node.output_port_keys.iter())
+        .any(|port_key| {
+            node_graph
+                .ports
+                .get(port_key)
+                .is_some_and(|port| port.kind == PortKind::Execution)
+        })
+}
+
+fn collect_graph_input_registers(
+    ctx: &CompiledGraphContext,
+    node_graph: &NodeGraph,
+) -> Vec<RegisterAddress> {
+    let Some(start_node) = node_graph.nodes.get(&node_graph.start_node_key) else {
+        return Vec::new();
+    };
+
+    start_node
+        .output_port_keys
+        .iter()
+        .filter_map(|port_key| {
+            let port = node_graph.ports.get(port_key)?;
+            if port.kind != PortKind::Data {
+                return None;
+            }
+            ctx.allocated_ports.get(port_key).copied()
+        })
+        .collect()
 }
 
 fn allocate_input_port_registers(
@@ -450,21 +596,25 @@ fn allocate_input_port_registers(
                 )
             })?;
 
-            let register = ctx.register_size;
+            let register = if let Some(&existing) = ctx.allocated_ports.get(&port.key) {
+                existing
+            } else {
+                let allocated = ctx.register_size;
+                ctx.allocated_ports.insert(port.key, allocated);
+                ctx.register_size += 1;
+                allocated
+            };
+
             ctx.add_instruction(
                 node_key,
                 Instruction::SetConst(register, default_value.clone()),
             );
-
-            ctx.allocated_ports.insert(port.key, register);
 
             compiled_inputs.push(CompiledInput {
                 register,
                 value_type: port.single_compatible_type(),
                 is_connected: false,
             });
-
-            ctx.register_size += 1;
 
             continue;
         }
@@ -481,11 +631,39 @@ fn allocate_input_port_registers(
 
         let value_type = connected_output_port.resolved_connection_type(port);
 
-        let already_allocate_register_address =
-            ctx.allocated_ports.get(connected_output_port_key).unwrap();
+        let register_address =
+            if let Some(&already_allocated) = ctx.allocated_ports.get(connected_output_port_key) {
+                already_allocated
+            } else {
+                // Pre-allocate an execution producer's output register so sample-on-trigger
+                // branches can read its latest value (falling back to its default before first tick).
+                let allocated = ctx.register_size;
+                ctx.allocated_ports
+                    .insert(*connected_output_port_key, allocated);
+                ctx.register_size += 1;
+                allocated
+            };
+
+        if is_execution_node(node_graph, &connected_output_port.node_key)
+            && connected_output_port.node_key != node_graph.start_node_key
+            && !ctx
+                .default_registers
+                .iter()
+                .any(|(register, _)| *register == register_address)
+            && let Some(default_value) = connected_output_port.value.clone().or_else(|| {
+                connected_output_port
+                    .compatible_types
+                    .first()
+                    .copied()
+                    .map(crate::value::ValueType::default_value)
+            })
+        {
+            ctx.default_registers
+                .push((register_address, default_value));
+        }
 
         compiled_inputs.push(CompiledInput {
-            register: *already_allocate_register_address,
+            register: register_address,
             value_type,
             is_connected: true,
         });
@@ -508,10 +686,16 @@ fn allocate_output_port_registers(
             port::PortKind::Data => {}
         }
 
-        ctx.allocated_ports.insert(port.key, ctx.register_size);
-        output_registers.push(ctx.register_size);
+        let register_address = if let Some(&existing) = ctx.allocated_ports.get(&port.key) {
+            existing
+        } else {
+            let allocated = ctx.register_size;
+            ctx.allocated_ports.insert(port.key, allocated);
+            ctx.register_size += 1;
+            allocated
+        };
 
-        ctx.register_size += 1;
+        output_registers.push(register_address);
     }
 
     output_registers
@@ -525,6 +709,8 @@ pub struct CompiledGraphContext {
 
     pub register_size: i32,
     pub instructions: Vec<Instruction>,
+    pub output_registers: Vec<RegisterAddress>,
+    pub default_registers: Vec<(RegisterAddress, Value)>,
 
     pub additional_graphs_to_compile: Vec<AssetId>,
 
@@ -540,6 +726,8 @@ impl CompiledGraphContext {
 
             register_size: 0,
             instructions: Vec::new(),
+            output_registers: Vec::new(),
+            default_registers: Vec::new(),
 
             additional_graphs_to_compile: Vec::new(),
 
@@ -599,6 +787,12 @@ impl CompiledGraphContext {
 pub struct CompiledGraph {
     pub register_size: i32,
     pub instructions: Vec<Instruction>,
+    #[serde(default)]
+    pub input_registers: Vec<RegisterAddress>,
+    #[serde(default)]
+    pub output_registers: Vec<RegisterAddress>,
+    #[serde(default)]
+    pub default_registers: Vec<(RegisterAddress, Value)>,
 }
 
 impl CompiledGraph {
@@ -606,6 +800,9 @@ impl CompiledGraph {
         Self {
             register_size: 0,
             instructions: Vec::new(),
+            input_registers: Vec::new(),
+            output_registers: Vec::new(),
+            default_registers: Vec::new(),
         }
     }
 
@@ -613,6 +810,9 @@ impl CompiledGraph {
         Self {
             register_size,
             instructions,
+            input_registers: Vec::new(),
+            output_registers: Vec::new(),
+            default_registers: Vec::new(),
         }
     }
 
@@ -620,6 +820,9 @@ impl CompiledGraph {
         Self {
             register_size: ctx.register_size,
             instructions: ctx.instructions,
+            input_registers: Vec::new(),
+            output_registers: Vec::new(),
+            default_registers: ctx.default_registers,
         }
     }
 }

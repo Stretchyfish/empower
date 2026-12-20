@@ -1,5 +1,4 @@
-use std::collections::HashMap;
-use std::collections::VecDeque;
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::assets::AssetId;
 use crate::assets::LoadedAssets;
@@ -11,6 +10,7 @@ use super::Program;
 
 pub struct CompilerContext {
     graphs_to_compile: VecDeque<AssetId>,
+    queued_graphs: HashSet<AssetId>,
     assets_to_load: Vec<AssetId>,
     compiled_graphs: HashMap<AssetId, CompiledGraph>,
 
@@ -21,6 +21,7 @@ impl CompilerContext {
     pub fn new_with_graph_to_compile(entry_graph: AssetId, traced: bool) -> Self {
         Self {
             graphs_to_compile: VecDeque::from(vec![entry_graph]),
+            queued_graphs: HashSet::from([entry_graph]),
             assets_to_load: Vec::new(),
             compiled_graphs: HashMap::new(),
 
@@ -36,8 +37,12 @@ impl CompilerContext {
         self.graphs_to_compile.pop_front()
     }
 
-    pub fn add_more_graphs_to_build(&mut self, graph_ids: &Vec<AssetId>) {
-        self.graphs_to_compile.extend(graph_ids);
+    pub fn add_more_graphs_to_build(&mut self, graph_ids: &[AssetId]) {
+        for &graph_id in graph_ids {
+            if self.queued_graphs.insert(graph_id) {
+                self.graphs_to_compile.push_back(graph_id);
+            }
+        }
     }
 
     pub fn add_compiled_graph(&mut self, graph_id: AssetId, graph: CompiledGraph) {

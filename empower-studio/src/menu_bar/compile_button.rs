@@ -225,8 +225,11 @@ fn instruction_as_layout_job(instruction: &Instruction) -> egui::text::LayoutJob
             );
             job.append(" )", 0.0, egui::TextFormat::default());
         }
-        Instruction::Return => {
-            job.append("Return", 0.0, egui::TextFormat::default());
+        Instruction::End => {
+            job.append("End", 0.0, egui::TextFormat::default());
+        }
+        Instruction::EndFork => {
+            job.append("EndFork", 0.0, egui::TextFormat::default());
         }
         Instruction::Wait(register_address) => {
             job.append("Wait( ", 0.0, egui::TextFormat::default());
@@ -240,13 +243,35 @@ fn instruction_as_layout_job(instruction: &Instruction) -> egui::text::LayoutJob
             );
             job.append(" )", 0.0, egui::TextFormat::default());
         }
-        Instruction::CallGraph(asset_id) => {
+        Instruction::CallGraph {
+            graph_id,
+            input_registers,
+            output_registers,
+        } => {
             job.append("CallGraph( ", 0.0, egui::TextFormat::default());
             job.append(
-                asset_id.to_string().as_str(),
+                graph_id.to_string().as_str(),
                 0.0,
                 egui::TextFormat {
                     color: ASSET_ID_TEXT_COLOR,
+                    ..Default::default()
+                },
+            );
+            job.append(", inputs: ", 0.0, egui::TextFormat::default());
+            job.append(
+                format!("{:?}", input_registers).as_str(),
+                0.0,
+                egui::TextFormat {
+                    color: REGISTER_ADDRESS_TEXT_COLOR,
+                    ..Default::default()
+                },
+            );
+            job.append(", outputs: ", 0.0, egui::TextFormat::default());
+            job.append(
+                format!("{:?}", output_registers).as_str(),
+                0.0,
+                egui::TextFormat {
+                    color: REGISTER_ADDRESS_TEXT_COLOR,
                     ..Default::default()
                 },
             );

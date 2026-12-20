@@ -21,9 +21,14 @@ pub enum Instruction {
     JumpIfFalse(InstructionAddress, RegisterAddress),
     JumpIfTrue(InstructionAddress, RegisterAddress),
     Print(RegisterAddress),
-    Return,
+    End,
+    EndFork,
     Wait(RegisterAddress),
-    CallGraph(AssetId),
+    CallGraph {
+        graph_id: AssetId,
+        input_registers: Vec<RegisterAddress>,
+        output_registers: Vec<RegisterAddress>,
+    },
     ShowImage(RegisterAddress),
     ShowMathGraph(RegisterAddress),
     ReadFile(RegisterAddress, Value),
@@ -75,12 +80,21 @@ impl std::fmt::Display for Instruction {
             Instruction::Print(register_address) => {
                 write!(f, "Print ( r_addr: {})", register_address)
             }
-            Instruction::Return => f.write_str("Return"),
+            Instruction::End => f.write_str("End"),
+            Instruction::EndFork => f.write_str("EndFork"),
             Instruction::Wait(register_address) => {
                 write!(f, "Wait ( r_addr: {})", register_address)
             }
-            Instruction::CallGraph(node_graph_id) => {
-                write!(f, "CallGraph ( asse_id: {})", node_graph_id)
+            Instruction::CallGraph {
+                graph_id,
+                input_registers,
+                output_registers,
+            } => {
+                write!(
+                    f,
+                    "CallGraph ( asset_id: {}, inputs: {:?}, outputs: {:?} )",
+                    graph_id, input_registers, output_registers
+                )
             }
             Instruction::ShowImage(register_address) => {
                 write!(f, "ShowImage( r_addr: {})", register_address)

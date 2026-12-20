@@ -3,8 +3,8 @@ use std::collections::VecDeque;
 use empower_engine::node_graph::node::{
     NodeKind,
     node_kind::{
-        BranchNode, FormulaNode, ImageNode, ListNode, LoopNode, NumberNode, PrintNode,
-        ReadFileNode, SubGraphNode, TextNode, VisualizeNode, WaitNode,
+        BranchNode, EndNode, FormulaNode, ImageNode, ListNode, LoopNode, NumberNode, PrintNode,
+        ReadFileNode, SequenceNode, SubGraphNode, TextNode, VisualizeNode, WaitNode,
     },
 };
 
@@ -128,6 +128,13 @@ static NODE_CATALOG: &[NodeCatalogEntry] = &[
         constructor: || Box::new(BranchNode),
     },
     NodeCatalogEntry {
+        name: "Sequence",
+        category: NodeCategory::FlowControl,
+        keywords: &["then", "order", "steps", "serial", "chain"],
+        description: "Runs each connected execution output step in order.",
+        constructor: || Box::new(SequenceNode::new()),
+    },
+    NodeCatalogEntry {
         name: "Loop",
         category: NodeCategory::FlowControl,
         keywords: &["for", "while", "repeat", "iterate"],
@@ -140,6 +147,13 @@ static NODE_CATALOG: &[NodeCatalogEntry] = &[
         keywords: &["sleep", "delay", "pause", "timer"],
         description: "Pauses execution for a given duration.",
         constructor: || Box::new(WaitNode),
+    },
+    NodeCatalogEntry {
+        name: "End",
+        category: NodeCategory::FlowControl,
+        keywords: &["stop", "exit", "return", "halt", "finish"],
+        description: "Stops execution of the current graph immediately.",
+        constructor: || Box::new(EndNode),
     },
     NodeCatalogEntry {
         name: "Formula",

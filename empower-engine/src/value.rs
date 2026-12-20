@@ -14,6 +14,16 @@ pub enum BaseType {
 }
 
 impl BaseType {
+    pub const ALL: &'static [BaseType] = &[
+        BaseType::Integer,
+        BaseType::Float,
+        BaseType::Bool,
+        BaseType::Text,
+        BaseType::Image,
+        BaseType::Point2d,
+        BaseType::MathFunction,
+    ];
+
     pub fn type_name(self) -> &'static str {
         match self {
             BaseType::Integer => "integer",

@@ -31,7 +31,7 @@ impl NodeKind for PrintNode {
         ]
     }
     fn output_port_definitions(&self) -> Vec<PortDefinition> {
-        Vec::new()
+        vec![PortDefinition::new_output_execution_port("")]
     }
     fn compile(
         &self,
@@ -41,9 +41,10 @@ impl NodeKind for PrintNode {
         _: &ProjectState,
     ) -> Result<CompilePlan, String> {
         Ok(CompilePlan {
-            steps: vec![CompilePlanStep::Emit(Instruction::Print(
-                inputs[0].register,
-            ))],
+            steps: vec![
+                CompilePlanStep::Emit(Instruction::Print(inputs[0].register)),
+                CompilePlanStep::CompileFromOutput(0),
+            ],
         })
     }
 }

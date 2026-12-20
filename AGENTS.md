@@ -79,6 +79,8 @@ Exercise particular caution when modifying:
 
 Changes affecting these systems must be explicitly identified in the implementation plan.
 
+Obtain explicit approval before adding any new compilation instructions (`Instruction` variants).
+
 Do not introduce breaking changes or alter established execution semantics without explicit approval.
 
 ## 5. Development workflow

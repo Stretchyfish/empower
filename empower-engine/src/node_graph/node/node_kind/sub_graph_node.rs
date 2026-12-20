@@ -50,8 +50,8 @@ impl SubGraphNode {
 
         let end_node_input_definitions: Vec<PortDefinition> = end_node_input_ports
             .iter()
-            .map(|i| {
-                let mut port_definition = i.to_port_definitions();
+            .map(|port| {
+                let mut port_definition = port.to_port_definitions();
                 port_definition.direction = PortDirection::Output;
                 port_definition
             })
@@ -102,18 +102,102 @@ impl NodeKind for SubGraphNode {
     }
     fn compile(
         &self,
-        _: &[CompiledInput],
-        _: &[RegisterAddress],
-        _: &Assets,
+        inputs: &[CompiledInput],
+        output_register_addresses: &[RegisterAddress],
+        assets: &Assets,
         _: &ProjectState,
     ) -> Result<CompilePlan, String> {
-        let steps = match self.graph_asset_id {
-            Some(graph_id) => vec![
-                CompilePlanStep::QueueGraph(graph_id),
-                CompilePlanStep::Emit(Instruction::CallGraph(graph_id)),
-            ],
-            None => Vec::new(),
+        let Some(graph_id) = self.graph_asset_id else {
+            return Ok(CompilePlan { steps: Vec::new() });
         };
+
+        let Some(target_graph) = assets.get_node_graph(&graph_id) else {
+            return Err(format!(
+                "SubGraph target graph '{}' was not found",
+                graph_id
+            ));
+        };
+
+        let expected_inputs: Vec<_> = target_graph
+            .get_node_output_ports(target_graph.start_node_key)
+            .into_iter()
+            .filter(|port| port.kind == crate::node_graph::port::PortKind::Data)
+            .collect();
+        if inputs.len() != expected_inputs.len() {
+            return Err(format!(
+                "SubGraph '{}' input port count mismatch: expected {}, got {}",
+                target_graph.name,
+                expected_inputs.len(),
+                inputs.len()
+            ));
+        }
+
+        let cached_input_definitions: Vec<_> = self
+            .graph_start_node_output_port_definitions
+            .iter()
+            .filter(|port| port.kind == crate::node_graph::port::PortKind::Data)
+            .collect();
+        for (expected, cached) in expected_inputs.iter().zip(cached_input_definitions.iter()) {
+            if expected.compatible_types != cached.compatible_types {
+                return Err(format!(
+                    "SubGraph '{}' input port '{}' type mismatch with target graph",
+                    target_graph.name, expected.name
+                ));
+            }
+        }
+
+        let expected_outputs: Vec<_> = target_graph
+            .end_node_key
+            .map(|end_node_key| {
+                target_graph
+                    .get_node_input_ports(end_node_key)
+                    .into_iter()
+                    .filter(|port| port.kind == crate::node_graph::port::PortKind::Data)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if output_register_addresses.len() != expected_outputs.len() {
+            return Err(format!(
+                "SubGraph '{}' output port count mismatch: expected {}, got {}",
+                target_graph.name,
+                expected_outputs.len(),
+                output_register_addresses.len()
+            ));
+        }
+
+        let cached_output_definitions: Vec<_> = self
+            .graph_end_node_input_port_definitions
+            .iter()
+            .filter(|port| port.kind == crate::node_graph::port::PortKind::Data)
+            .collect();
+        for (expected, cached) in expected_outputs
+            .iter()
+            .zip(cached_output_definitions.iter())
+        {
+            if expected.compatible_types != cached.compatible_types {
+                return Err(format!(
+                    "SubGraph '{}' output port '{}' type mismatch with target graph",
+                    target_graph.name, expected.name
+                ));
+            }
+        }
+
+        let mut steps = vec![
+            CompilePlanStep::QueueGraph(graph_id),
+            CompilePlanStep::Emit(Instruction::CallGraph {
+                graph_id,
+                input_registers: inputs.iter().map(|input| input.register).collect(),
+                output_registers: output_register_addresses.to_vec(),
+            }),
+        ];
+
+        if self
+            .graph_end_node_input_port_definitions
+            .first()
+            .is_some_and(|port| port.kind == crate::node_graph::port::PortKind::Execution)
+        {
+            steps.push(CompilePlanStep::CompileFromOutput(0));
+        }
 
         Ok(CompilePlan { steps })
     }

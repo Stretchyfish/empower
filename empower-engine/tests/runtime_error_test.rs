@@ -348,7 +348,7 @@ fn show_math_graph_rejects_non_point2d_list_elements() {
             vec![
                 Instruction::SetConst(0, Value::List(vec![Value::Integer(0)])),
                 Instruction::ShowMathGraph(0),
-                Instruction::Return,
+                Instruction::End,
             ],
         ),
     );
@@ -410,7 +410,7 @@ fn integer_addition_overflow_returns_math_runtime_error() {
                 Instruction::SetConst(0, Value::Integer(i32::MAX)),
                 Instruction::SetConst(1, Value::Integer(1)),
                 Instruction::Add(0, 1, 2),
-                Instruction::Return,
+                Instruction::End,
             ],
         ),
     );

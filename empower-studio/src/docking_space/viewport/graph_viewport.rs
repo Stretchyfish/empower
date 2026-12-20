@@ -11,7 +11,7 @@ use empower_engine::{
         NodeGraph, NodeGraphKey, Port,
         node::{
             NodeKind,
-            node_kind::{ImageNode, SubGraphNode},
+            node_kind::{ImageNode, InputsNode, OutputsNode, SubGraphNode},
         },
         port::{PortDirection, PortKind},
     },
@@ -659,12 +659,46 @@ impl GraphViewport {
                 cache.session.cached_port_positions.remove(&port_key);
                 cache.session.cached_editable_port_value.remove(&port_key);
             }
+        }
 
-            if let Some(port_key) = self.selected_port
-                && !graph.ports.contains_key(&port_key)
-            {
-                self.selected_port = None;
+        let is_interface_node = {
+            let graph = project.assets.get_node_graph(&self.graph_asset_id).unwrap();
+            graph.nodes.get(&node_key).is_some_and(|node| {
+                node.kind.as_any().is::<InputsNode>() || node.kind.as_any().is::<OutputsNode>()
+            })
+        };
+
+        if is_interface_node {
+            let mut old_subgraph_port_keys = Vec::new();
+            for graph in project.assets.loaded_assets.loaded_node_graphs.values() {
+                for node in graph.nodes.values() {
+                    if node
+                        .kind
+                        .as_any()
+                        .downcast_ref::<SubGraphNode>()
+                        .is_some_and(|sub_graph| {
+                            sub_graph.graph_asset_id == Some(self.graph_asset_id)
+                        })
+                    {
+                        old_subgraph_port_keys.extend(node.input_port_keys.iter().copied());
+                        old_subgraph_port_keys.extend(node.output_port_keys.iter().copied());
+                    }
+                }
             }
+
+            project.sync_subgraph_nodes(self.graph_asset_id);
+
+            for port_key in old_subgraph_port_keys {
+                cache.session.cached_port_positions.remove(&port_key);
+                cache.session.cached_editable_port_value.remove(&port_key);
+            }
+        }
+
+        if let Some(port_key) = self.selected_port
+            && let Some(graph) = project.assets.get_node_graph(&self.graph_asset_id)
+            && !graph.ports.contains_key(&port_key)
+        {
+            self.selected_port = None;
         }
 
         project.assets.modified_assets.insert(self.graph_asset_id);
@@ -830,6 +864,9 @@ impl GraphViewport {
                         .unwrap();
 
                     for node_key in &selected_nodes_copy {
+                        if graph.is_protected_node(node_key) {
+                            continue;
+                        }
                         let new_node_key = graph.create_node_copy(node_key);
                         self.selected_nodes.insert(new_node_key);
                     }
@@ -845,6 +882,9 @@ impl GraphViewport {
                             .unwrap();
 
                         for node_key in &self.selected_nodes {
+                            if graph.is_protected_node(node_key) {
+                                continue;
+                            }
                             if let Some(node) = graph.nodes.get(node_key) {
                                 removed_port_keys.extend(node.input_port_keys.iter().copied());
                                 removed_port_keys.extend(node.output_port_keys.iter().copied());
