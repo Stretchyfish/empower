@@ -157,13 +157,21 @@ pub fn compile_graph(
         && let Some(end_node) = node_graph.nodes.get(&end_node_key)
     {
         for port_key in &end_node.input_port_keys {
-            if node_graph
-                .ports
-                .get(port_key)
-                .is_some_and(|port| port.kind == PortKind::Data)
+            if let Some(port) = node_graph.ports.get(port_key)
+                && port.kind == PortKind::Data
             {
                 let register = compiled_graph_context.register_size;
                 compiled_graph_context.output_registers.push(register);
+                if let Some(default_value) = port.value.clone().or_else(|| {
+                    port.compatible_types
+                        .first()
+                        .copied()
+                        .map(crate::value::ValueType::default_value)
+                }) {
+                    compiled_graph_context
+                        .default_registers
+                        .push((register, default_value));
+                }
                 compiled_graph_context.register_size += 1;
             }
         }

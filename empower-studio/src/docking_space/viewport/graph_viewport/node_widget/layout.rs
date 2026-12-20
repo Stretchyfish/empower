@@ -165,8 +165,8 @@ impl NodeLayout {
 mod tests {
     use super::*;
     use empower_engine::node_graph::node::node_kind::{
-        BranchNode, FormulaNode, InputsNode, ListNode, OutputsNode, ReadFileNode, SequenceNode,
-        SubGraphNode,
+        BranchNode, EndNode, FormulaNode, InputsNode, ListNode, OutputsNode, ReadFileNode,
+        SequenceNode, SubGraphNode,
     };
 
     #[test]
@@ -191,6 +191,7 @@ mod tests {
                     Box::new(OutputsNode::new()),
                     Box::new(populated_outputs),
                     Box::new(SequenceNode::new()),
+                    Box::new(EndNode),
                     Box::new(SubGraphNode::new()),
                 ];
                 for kind in &mut kinds {

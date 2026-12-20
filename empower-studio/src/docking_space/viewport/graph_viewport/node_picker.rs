@@ -3,7 +3,7 @@ use std::collections::VecDeque;
 use empower_engine::node_graph::node::{
     NodeKind,
     node_kind::{
-        BranchNode, FormulaNode, ImageNode, ListNode, LoopNode, NumberNode, PrintNode,
+        BranchNode, EndNode, FormulaNode, ImageNode, ListNode, LoopNode, NumberNode, PrintNode,
         ReadFileNode, SequenceNode, SubGraphNode, TextNode, VisualizeNode, WaitNode,
     },
 };
@@ -147,6 +147,13 @@ static NODE_CATALOG: &[NodeCatalogEntry] = &[
         keywords: &["sleep", "delay", "pause", "timer"],
         description: "Pauses execution for a given duration.",
         constructor: || Box::new(WaitNode),
+    },
+    NodeCatalogEntry {
+        name: "End",
+        category: NodeCategory::FlowControl,
+        keywords: &["stop", "exit", "return", "halt", "finish"],
+        description: "Stops execution of the current graph immediately.",
+        constructor: || Box::new(EndNode),
     },
     NodeCatalogEntry {
         name: "Formula",

@@ -10,6 +10,8 @@ use crate::{
 
 mod start_node;
 pub use start_node::StartNode;
+mod end_node;
+pub use end_node::EndNode;
 mod inputs_node;
 pub use inputs_node::InputsNode;
 mod outputs_node;

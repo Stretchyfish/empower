@@ -5,8 +5,8 @@ use empower_engine::{
     node_graph::{
         NodeGraph,
         node::node_kind::{
-            BranchNode, FormulaNode, InputsNode, LoopNode, OutputsNode, PrintNode, SequenceNode,
-            SubGraphNode,
+            BranchNode, EndNode, FormulaNode, InputsNode, LoopNode, OutputsNode, PrintNode,
+            SequenceNode, SubGraphNode,
         },
     },
     project::Project,
@@ -1193,4 +1193,110 @@ fn sequence_node_removing_middle_step_preserves_remaining_wires() {
     let (outputs, error) = run_project(&mut project);
     assert!(error.is_none());
     assert_eq!(outputs, vec!["first", "third"]);
+}
+
+#[test]
+fn end_node_stops_entry_graph_early_inside_loop() {
+    let mut project = Project::new();
+    {
+        let entry = project
+            .assets
+            .get_node_graph_mut(&project.entry_graph)
+            .unwrap();
+        let start = entry.get_node_handle(entry.start_node_key);
+        let loop_node = entry.add_node(LoopNode::ranged(), None);
+        let sequence = entry.add_node(SequenceNode::new(), None);
+        let print = entry.add_node(PrintNode, None);
+        let end_node = entry.add_node(EndNode, None);
+
+        entry
+            .set_port_value(loop_node.input_port_keys[1], Value::Integer(0))
+            .unwrap();
+        entry
+            .set_port_value(loop_node.input_port_keys[2], Value::Integer(1))
+            .unwrap();
+        entry
+            .set_port_value(loop_node.input_port_keys[3], Value::Integer(5))
+            .unwrap();
+
+        entry
+            .add_connection(&start.output_port_keys[0], &loop_node.input_port_keys[0])
+            .unwrap();
+        entry
+            .add_connection(&loop_node.output_port_keys[0], &sequence.input_port_keys[0])
+            .unwrap();
+        entry
+            .add_connection(&sequence.output_port_keys[0], &print.input_port_keys[0])
+            .unwrap();
+        entry
+            .add_connection(&loop_node.output_port_keys[2], &print.input_port_keys[1])
+            .unwrap();
+        entry
+            .add_connection(&sequence.output_port_keys[1], &end_node.input_port_keys[0])
+            .unwrap();
+    }
+
+    let (outputs, error) = run_project(&mut project);
+    assert!(error.is_none());
+    assert_eq!(outputs, vec!["0"]);
+}
+
+#[test]
+fn end_node_stops_sub_graph_early_with_default_outputs() {
+    let mut project = Project::new();
+    let sub_id = project
+        .assets
+        .create_asset(None, AssetKind::NodeGraph, "early_end_sub")
+        .unwrap();
+
+    let sub_node = {
+        let sub = project.assets.get_node_graph_mut(&sub_id).unwrap();
+        let inputs_key = sub.start_node_key;
+        let outputs_key = sub.end_node_key.unwrap();
+
+        sub.nodes
+            .get_mut(&outputs_key)
+            .unwrap()
+            .kind
+            .as_any_mut()
+            .downcast_mut::<OutputsNode>()
+            .unwrap()
+            .add_data_port("value", ValueType::single(BaseType::Integer));
+        sub.refresh_node(&outputs_key);
+
+        let inputs = sub.get_node_handle(inputs_key);
+        let outputs = sub.get_node_handle(outputs_key);
+        let end_node = sub.add_node(EndNode, None);
+
+        sub.set_port_value(outputs.input_port_keys[1], Value::Integer(7))
+            .unwrap();
+        sub.add_connection(&inputs.output_port_keys[0], &end_node.input_port_keys[0])
+            .unwrap();
+
+        SubGraphNode::from(sub_id, sub)
+    };
+
+    {
+        let entry = project
+            .assets
+            .get_node_graph_mut(&project.entry_graph)
+            .unwrap();
+        let start = entry.get_node_handle(entry.start_node_key);
+        let call = entry.add_node(sub_node, None);
+        let print = entry.add_node(PrintNode, None);
+
+        entry
+            .add_connection(&start.output_port_keys[0], &call.input_port_keys[0])
+            .unwrap();
+        entry
+            .add_connection(&call.output_port_keys[0], &print.input_port_keys[0])
+            .unwrap();
+        entry
+            .add_connection(&call.output_port_keys[1], &print.input_port_keys[1])
+            .unwrap();
+    }
+
+    let (outputs, error) = run_project(&mut project);
+    assert!(error.is_none());
+    assert_eq!(outputs, vec!["7"]);
 }
