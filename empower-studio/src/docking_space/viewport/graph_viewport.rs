@@ -231,13 +231,15 @@ impl GraphViewport {
             .show(ui, &mut scene_rect, |scene_ui| {
                 let mouse_scene_position =
                     self.screen_position_to_scene_position(&user_inputs.mouse_position, scene_ui);
+                let placement_screen_position = viewport_rect.clamp(user_inputs.mouse_position);
+                let placement_scene_position =
+                    self.screen_position_to_scene_position(&placement_screen_position, scene_ui);
                 let picker_was_open = self.node_picker.is_open();
                 self.node_picker.show(
                     scene_ui,
                     viewport_name,
-                    viewport_rect,
                     graph_viewport_actions,
-                    mouse_scene_position,
+                    placement_scene_position,
                 );
                 if matches!(
                     graph_viewport_actions.back(),

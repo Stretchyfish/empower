@@ -15,6 +15,10 @@ use super::{GraphViewportAction, node_widget};
 const PICKER_WIDTH: f32 = 224.0;
 const LIST_MAX_HEIGHT: f32 = 280.0;
 const ROW_HEIGHT: f32 = 25.0;
+const ROW_SPACING: f32 = 2.0;
+const LIST_VERTICAL_PADDING: f32 = 10.0;
+const HEADER_ESTIMATED_HEIGHT: f32 = 34.0;
+const WINDOW_MARGIN: f32 = 8.0;
 
 const POPUP_FILL: egui::Color32 = theme::SURFACE_BG;
 const POPUP_STROKE: egui::Color32 = theme::BORDER_STRONG;
@@ -271,9 +275,8 @@ impl NodePicker {
         &mut self,
         ui: &mut egui::Ui,
         viewport_name: &str,
-        viewport_rect: egui::Rect,
         graph_viewport_actions: &mut VecDeque<GraphViewportAction>,
-        mouse_scene_position: egui::Pos2,
+        placement_scene_position: egui::Pos2,
     ) {
         if !self.is_open {
             return;
@@ -367,18 +370,13 @@ impl NodePicker {
             }
         }
 
-        let constrain_rect = viewport_rect.shrink(8.0);
-        let list_content_height = if visible_rows.is_empty() {
-            48.0
-        } else {
-            visible_rows.len() as f32 * ROW_HEIGHT
-                + (visible_rows.len().saturating_sub(1)) as f32 * 2.0
-                + 10.0
-        };
-        let list_height = list_content_height.min(LIST_MAX_HEIGHT);
-        let estimated_height = 34.0 + list_height;
+        let constrain_rect = ui.ctx().content_rect().shrink(WINDOW_MARGIN);
+        let list_content_height = list_content_height_for_rows(visible_rows.len());
+        let collapsed_list_height =
+            list_content_height_for_rows(NodeCategory::ALL.len()).min(LIST_MAX_HEIGHT);
+        let collapsed_picker_height = HEADER_ESTIMATED_HEIGHT + collapsed_list_height;
         let max_x = (constrain_rect.right() - PICKER_WIDTH).max(constrain_rect.left());
-        let max_y = (constrain_rect.bottom() - estimated_height).max(constrain_rect.top());
+        let max_y = (constrain_rect.bottom() - collapsed_picker_height).max(constrain_rect.top());
         let initial_position = egui::pos2(
             (self.anchor_screen_position.x - PICKER_WIDTH * 0.5)
                 .clamp(constrain_rect.left(), max_x),
@@ -390,10 +388,12 @@ impl NodePicker {
             .corner_radius(8.0)
             .inner_margin(egui::Margin::same(0));
 
+        // Position is clamped explicitly using the collapsed height so expanding rows never shifts
+        // the popup upward; the list height below is capped to the remaining space to the bottom.
         let area_response = egui::Area::new(egui::Id::new((viewport_name, "node_picker")))
             .order(egui::Order::Foreground)
             .fixed_pos(initial_position)
-            .constrain_to(constrain_rect)
+            .constrain(false)
             .show(ui.ctx(), |area_ui| {
                 popup_frame.show(area_ui, |frame_ui| {
                     frame_ui.set_width(PICKER_WIDTH);
@@ -401,6 +401,10 @@ impl NodePicker {
 
                     self.show_search_bar(frame_ui, viewport_name);
                     draw_horizontal_divider(frame_ui);
+
+                    let max_list_height = (constrain_rect.bottom() - frame_ui.cursor().top())
+                        .clamp(0.0, LIST_MAX_HEIGHT);
+                    let list_height = list_content_height.min(max_list_height);
 
                     self.show_row_list(
                         frame_ui,
@@ -419,7 +423,7 @@ impl NodePicker {
             let mut node_kind = (entry.constructor)();
             let title = node_kind.name().to_owned();
             let layout = node_widget::NodeLayout::measure(ui, node_kind.as_mut(), &title);
-            let position = mouse_scene_position - layout.title_center_offset();
+            let position = placement_scene_position - layout.title_center_offset();
             graph_viewport_actions.push_back(GraphViewportAction::PickNode {
                 node_kind,
                 position,
@@ -736,6 +740,16 @@ impl NodePicker {
     }
 }
 
+fn list_content_height_for_rows(row_count: usize) -> f32 {
+    if row_count == 0 {
+        48.0
+    } else {
+        row_count as f32 * ROW_HEIGHT
+            + (row_count.saturating_sub(1)) as f32 * ROW_SPACING
+            + LIST_VERTICAL_PADDING
+    }
+}
+
 fn row_background(is_highlighted: bool, is_hovered: bool) -> (egui::Color32, egui::Stroke) {
     if is_highlighted {
         (SELECTED_FILL, egui::Stroke::new(1.0, SELECTED_STROKE))
@@ -960,11 +974,14 @@ mod tests {
         picker.open(egui::pos2(200.0, 200.0));
 
         let context = egui::Context::default();
-        let viewport_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let window_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
         let mut actions = VecDeque::new();
 
         let send_key = |picker: &mut NodePicker, actions: &mut VecDeque<_>, key: egui::Key| {
-            let mut input = egui::RawInput::default();
+            let mut input = egui::RawInput {
+                screen_rect: Some(window_rect),
+                ..Default::default()
+            };
             input.events.push(egui::Event::Key {
                 key,
                 physical_key: None,
@@ -973,7 +990,7 @@ mod tests {
                 modifiers: egui::Modifiers::NONE,
             });
             let _ = context.run_ui(input, |ui| {
-                picker.show(ui, "main", viewport_rect, actions, egui::pos2(100.0, 50.0));
+                picker.show(ui, "main", actions, egui::pos2(100.0, 50.0));
             });
         };
 
@@ -1007,8 +1024,11 @@ mod tests {
         picker.open(egui::pos2(200.0, 200.0));
 
         let context = egui::Context::default();
-        let viewport_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
-        let mut escape_input = egui::RawInput::default();
+        let window_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let mut escape_input = egui::RawInput {
+            screen_rect: Some(window_rect),
+            ..Default::default()
+        };
         escape_input.events.push(egui::Event::Key {
             key: egui::Key::Escape,
             physical_key: None,
@@ -1018,7 +1038,7 @@ mod tests {
         });
         let mut actions = VecDeque::new();
         let _ = context.run_ui(escape_input, |ui| {
-            picker.show(ui, "main", viewport_rect, &mut actions, egui::Pos2::ZERO);
+            picker.show(ui, "main", &mut actions, egui::Pos2::ZERO);
         });
         assert!(!picker.is_open());
         assert!(actions.is_empty());
@@ -1030,18 +1050,25 @@ mod tests {
         picker.open(egui::pos2(200.0, 200.0));
 
         let context = egui::Context::default();
-        let viewport_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let window_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
         let mut actions = VecDeque::new();
 
         // First frame renders the picker and clears opened_this_frame.
-        let _ = context.run_ui(egui::RawInput::default(), |ui| {
-            picker.show(ui, "main", viewport_rect, &mut actions, egui::Pos2::ZERO);
+        let initial_input = egui::RawInput {
+            screen_rect: Some(window_rect),
+            ..Default::default()
+        };
+        let _ = context.run_ui(initial_input, |ui| {
+            picker.show(ui, "main", &mut actions, egui::Pos2::ZERO);
         });
         assert!(picker.is_open());
 
         // Press and release far outside the picker rect.
         let outside_pos = egui::pos2(750.0, 550.0);
-        let mut press_input = egui::RawInput::default();
+        let mut press_input = egui::RawInput {
+            screen_rect: Some(window_rect),
+            ..Default::default()
+        };
         press_input
             .events
             .push(egui::Event::PointerMoved(outside_pos));
@@ -1052,10 +1079,13 @@ mod tests {
             modifiers: egui::Modifiers::NONE,
         });
         let _ = context.run_ui(press_input, |ui| {
-            picker.show(ui, "main", viewport_rect, &mut actions, egui::Pos2::ZERO);
+            picker.show(ui, "main", &mut actions, egui::Pos2::ZERO);
         });
 
-        let mut release_input = egui::RawInput::default();
+        let mut release_input = egui::RawInput {
+            screen_rect: Some(window_rect),
+            ..Default::default()
+        };
         release_input
             .events
             .push(egui::Event::PointerMoved(outside_pos));
@@ -1066,9 +1096,106 @@ mod tests {
             modifiers: egui::Modifiers::NONE,
         });
         let _ = context.run_ui(release_input, |ui| {
-            picker.show(ui, "main", viewport_rect, &mut actions, egui::Pos2::ZERO);
+            picker.show(ui, "main", &mut actions, egui::Pos2::ZERO);
         });
 
         assert!(!picker.is_open());
+    }
+
+    #[test]
+    fn expanding_near_bottom_only_grows_downward_and_never_shifts_top_upward() {
+        let mut picker = NodePicker::new();
+        let window_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let max_bottom = window_rect.bottom() - WINDOW_MARGIN;
+        let area_id = egui::Id::new(("main", "node_picker"));
+
+        // Open near the bottom so collapsed picker fits with some room below,
+        // but expanding categories would exceed the window bottom if unconstrained.
+        picker.open(egui::pos2(300.0, 390.0));
+
+        let context = egui::Context::default();
+        let mut actions = VecDeque::new();
+
+        let run_frame = |picker: &mut NodePicker, actions: &mut VecDeque<_>| {
+            let input = egui::RawInput {
+                screen_rect: Some(window_rect),
+                ..Default::default()
+            };
+            let _ = context.run_ui(input, |ui| {
+                picker.show(ui, "main", actions, egui::Pos2::ZERO);
+            });
+            context
+                .memory(|memory| memory.area_rect(area_id))
+                .expect("node picker area rect should be recorded")
+        };
+
+        let collapsed_rect = run_frame(&mut picker, &mut actions);
+
+        // Expand two categories so desired list height exceeds remaining space to the window bottom.
+        picker.expanded_categories[NodeCategory::Values.index()] = true;
+        picker.expanded_categories[NodeCategory::FlowControl.index()] = true;
+
+        // Run two frames so egui layout settles after expansion.
+        let _ = run_frame(&mut picker, &mut actions);
+        let expanded_rect = run_frame(&mut picker, &mut actions);
+
+        assert_eq!(
+            expanded_rect.top(),
+            collapsed_rect.top(),
+            "picker top edge must stay fixed and never expand upward"
+        );
+        assert!(
+            expanded_rect.bottom() > collapsed_rect.bottom(),
+            "picker should expand downward into available space"
+        );
+        assert!(
+            expanded_rect.bottom() <= max_bottom + 2.0,
+            "picker bottom ({}) should stay within window bottom margin ({max_bottom})",
+            expanded_rect.bottom()
+        );
+    }
+
+    #[test]
+    fn opening_at_window_bottom_stays_anchored_when_expanded() {
+        let mut picker = NodePicker::new();
+        let window_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let max_bottom = window_rect.bottom() - WINDOW_MARGIN;
+        let area_id = egui::Id::new(("main", "node_picker"));
+
+        // Open right at the bottom edge of the window.
+        picker.open(egui::pos2(300.0, 595.0));
+
+        let context = egui::Context::default();
+        let mut actions = VecDeque::new();
+
+        let run_frame = |picker: &mut NodePicker, actions: &mut VecDeque<_>| {
+            let input = egui::RawInput {
+                screen_rect: Some(window_rect),
+                ..Default::default()
+            };
+            let _ = context.run_ui(input, |ui| {
+                picker.show(ui, "main", actions, egui::Pos2::ZERO);
+            });
+            context
+                .memory(|memory| memory.area_rect(area_id))
+                .expect("node picker area rect should be recorded")
+        };
+
+        let collapsed_rect = run_frame(&mut picker, &mut actions);
+
+        picker.expanded_categories[NodeCategory::FlowControl.index()] = true;
+        let _ = run_frame(&mut picker, &mut actions);
+        let expanded_rect = run_frame(&mut picker, &mut actions);
+
+        assert_eq!(
+            expanded_rect.top(),
+            collapsed_rect.top(),
+            "picker top edge must not shift upward when expanded at the window bottom"
+        );
+        assert!(
+            expanded_rect.bottom() <= max_bottom + 2.0,
+            "picker bottom ({}) should stay within window bottom margin ({max_bottom})",
+            expanded_rect.bottom()
+        );
     }
 }
