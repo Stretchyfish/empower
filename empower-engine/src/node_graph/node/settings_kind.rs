@@ -1,6 +1,6 @@
 use crate::{
     assets::{AssetId, AssetKind},
-    node_graph::port::{PortDefinition, PortDirection},
+    node_graph::port::{PortDefinition, PortDirection, PortKind},
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -50,6 +50,7 @@ pub enum SettingsKind<'a> {
     PortList {
         add_label: &'a str,
         direction: PortDirection,
+        port_kind: PortKind,
         port_start_index: usize,
         ports: &'a mut Vec<PortDefinition>,
     },

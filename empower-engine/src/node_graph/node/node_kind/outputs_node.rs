@@ -6,7 +6,7 @@ use crate::{
     compiler::{CompilePlan, CompilePlanStep, CompiledInput, Instruction, RegisterAddress},
     node_graph::{
         node::SettingsKind,
-        port::{PortDefinition, PortDirection},
+        port::{PortDefinition, PortDirection, PortKind},
     },
     project::ProjectState,
     value::ValueType,
@@ -40,6 +40,7 @@ impl NodeKind for OutputsNode {
         vec![SettingsKind::PortList {
             add_label: "+ add output",
             direction: PortDirection::Input,
+            port_kind: PortKind::Data,
             port_start_index: 1,
             ports: &mut self.ports,
         }]

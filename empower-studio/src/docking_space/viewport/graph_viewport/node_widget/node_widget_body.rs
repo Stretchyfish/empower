@@ -5,7 +5,7 @@ use empower_engine::{
     node_graph::{
         Node, NodeGraphKey,
         node::{NodeKind, SettingsKind},
-        port::{PortDefinition, PortDirection},
+        port::{PortDefinition, PortDirection, PortKind},
     },
     value::{BaseType, ValueType},
 };
@@ -108,6 +108,7 @@ fn show_settings(
         if let SettingsKind::PortList {
             add_label,
             direction,
+            port_kind,
             port_start_index,
             ports,
         } = setting
@@ -118,6 +119,7 @@ fn show_settings(
                 layout,
                 add_label,
                 direction,
+                port_kind,
                 port_start_index,
                 ports,
                 graph_viewport_title,
@@ -384,22 +386,33 @@ const PORT_LIST_GAP: f32 = 10.0;
 
 fn port_list_row_rects(
     direction: PortDirection,
+    port_kind: PortKind,
     row_left: f32,
     row_top: f32,
     name_width: f32,
-) -> (egui::Rect, egui::Rect, egui::Rect) {
-    let (remove_x, type_x, name_x) = match direction {
-        PortDirection::Output => {
+) -> (egui::Rect, Option<egui::Rect>, egui::Rect) {
+    let (remove_x, type_x, name_x) = match (direction, port_kind) {
+        (PortDirection::Output, PortKind::Data) => {
             let remove_x = row_left;
             let type_x = remove_x + PORT_LIST_REMOVE_WIDTH + PORT_LIST_GAP;
             let name_x = type_x + PORT_LIST_TYPE_WIDTH + PORT_LIST_GAP;
-            (remove_x, type_x, name_x)
+            (remove_x, Some(type_x), name_x)
         }
-        PortDirection::Input => {
+        (PortDirection::Input, PortKind::Data) => {
             let name_x = row_left;
             let type_x = name_x + name_width + PORT_LIST_GAP;
             let remove_x = type_x + PORT_LIST_TYPE_WIDTH + PORT_LIST_GAP;
-            (remove_x, type_x, name_x)
+            (remove_x, Some(type_x), name_x)
+        }
+        (PortDirection::Output, PortKind::Execution) => {
+            let remove_x = row_left;
+            let name_x = remove_x + PORT_LIST_REMOVE_WIDTH + PORT_LIST_GAP;
+            (remove_x, None, name_x)
+        }
+        (PortDirection::Input, PortKind::Execution) => {
+            let name_x = row_left;
+            let remove_x = name_x + name_width + PORT_LIST_GAP;
+            (remove_x, None, name_x)
         }
     };
     (
@@ -407,10 +420,12 @@ fn port_list_row_rects(
             egui::pos2(remove_x, row_top),
             egui::vec2(PORT_LIST_REMOVE_WIDTH, PORT_LIST_CONTROL_HEIGHT),
         ),
-        egui::Rect::from_min_size(
-            egui::pos2(type_x, row_top),
-            egui::vec2(PORT_LIST_TYPE_WIDTH, PORT_LIST_CONTROL_HEIGHT),
-        ),
+        type_x.map(|x| {
+            egui::Rect::from_min_size(
+                egui::pos2(x, row_top),
+                egui::vec2(PORT_LIST_TYPE_WIDTH, PORT_LIST_CONTROL_HEIGHT),
+            )
+        }),
         egui::Rect::from_min_size(
             egui::pos2(name_x, row_top),
             egui::vec2(name_width, PORT_LIST_CONTROL_HEIGHT),
@@ -425,6 +440,7 @@ fn show_port_list(
     layout: &NodeLayout,
     add_label: &str,
     direction: PortDirection,
+    port_kind: PortKind,
     port_start_index: usize,
     ports: &mut Vec<PortDefinition>,
     graph_viewport_title: &String,
@@ -434,20 +450,28 @@ fn show_port_list(
     let mut changed = false;
     let mut remove_index: Option<usize> = None;
 
-    let (row_left, row_width) = match direction {
-        PortDirection::Output => (
+    let (row_left, row_width) = match (direction, port_kind) {
+        (PortDirection::Output, PortKind::Data) => (
             node_position.x + PADDING,
             layout.size.x - PADDING - PORT_LABEL_PADDING,
         ),
-        PortDirection::Input => (
+        (PortDirection::Input, PortKind::Data) => (
             node_position.x + PORT_LABEL_PADDING,
             layout.size.x - PORT_LABEL_PADDING - PADDING,
         ),
+        (_, PortKind::Execution) => (
+            node_position.x + PORT_LABEL_PADDING,
+            layout.size.x - PORT_LABEL_PADDING * 2.0,
+        ),
     };
 
-    let name_width =
-        (row_width - PORT_LIST_REMOVE_WIDTH - PORT_LIST_TYPE_WIDTH - PORT_LIST_GAP * 2.0)
-            .max(100.0);
+    let name_width = match port_kind {
+        PortKind::Data => {
+            (row_width - PORT_LIST_REMOVE_WIDTH - PORT_LIST_TYPE_WIDTH - PORT_LIST_GAP * 2.0)
+                .max(100.0)
+        }
+        PortKind::Execution => (row_width - PORT_LIST_REMOVE_WIDTH - PORT_LIST_GAP).max(100.0),
+    };
 
     for (port_list_index, port_definition) in ports.iter_mut().enumerate() {
         let pin_y = node_position.y
@@ -457,21 +481,7 @@ fn show_port_list(
         let row_top = pin_y - PORT_LIST_CONTROL_HEIGHT / 2.0;
 
         let (remove_rect, type_rect, name_rect) =
-            port_list_row_rects(direction, row_left, row_top, name_width);
-
-        let current_base_type = port_definition
-            .compatible_types
-            .first()
-            .map(|value_type| value_type.base)
-            .unwrap_or(BaseType::Integer);
-        let mut selected_base_type = current_base_type;
-        let combo_id = (
-            graph_viewport_title,
-            node_key,
-            setting_index,
-            "port_type",
-            port_list_index,
-        );
+            port_list_row_rects(direction, port_kind, row_left, row_top, name_width);
 
         if ui
             .put(
@@ -489,7 +499,28 @@ fn show_port_list(
             remove_index = Some(port_list_index);
         }
 
-        show_port_type_combo(ui, type_rect, combo_id, &mut selected_base_type);
+        if let Some(type_rect) = type_rect {
+            let current_base_type = port_definition
+                .compatible_types
+                .first()
+                .map(|value_type| value_type.base)
+                .unwrap_or(BaseType::Integer);
+            let mut selected_base_type = current_base_type;
+            let combo_id = (
+                graph_viewport_title,
+                node_key,
+                setting_index,
+                "port_type",
+                port_list_index,
+            );
+            show_port_type_combo(ui, type_rect, combo_id, &mut selected_base_type);
+
+            if selected_base_type != current_base_type {
+                port_definition.compatible_types = vec![ValueType::single(selected_base_type)];
+                port_definition.default_value = None;
+                changed = true;
+            }
+        }
 
         if ui
             .put(
@@ -500,12 +531,6 @@ fn show_port_list(
             )
             .changed()
         {
-            changed = true;
-        }
-
-        if selected_base_type != current_base_type {
-            port_definition.compatible_types = vec![ValueType::single(selected_base_type)];
-            port_definition.default_value = None;
             changed = true;
         }
     }
@@ -531,20 +556,27 @@ fn show_port_list(
         )
         .clicked()
     {
-        let prefix = match direction {
-            PortDirection::Output => "input",
-            PortDirection::Input => "output",
+        let prefix = match (direction, port_kind) {
+            (_, PortKind::Execution) => "step",
+            (PortDirection::Output, PortKind::Data) => "input",
+            (PortDirection::Input, PortKind::Data) => "output",
         };
         let next_name = next_unique_port_name(ports, prefix);
-        let new_port = match direction {
-            PortDirection::Output => PortDefinition::new_output_data_port(
+        let new_port = match (direction, port_kind) {
+            (PortDirection::Output, PortKind::Data) => PortDefinition::new_output_data_port(
                 next_name,
                 vec![ValueType::single(BaseType::Integer)],
             ),
-            PortDirection::Input => PortDefinition::new_input_data_port(
+            (PortDirection::Input, PortKind::Data) => PortDefinition::new_input_data_port(
                 next_name,
                 vec![ValueType::single(BaseType::Integer)],
             ),
+            (PortDirection::Output, PortKind::Execution) => {
+                PortDefinition::new_output_execution_port(&next_name)
+            }
+            (PortDirection::Input, PortKind::Execution) => {
+                PortDefinition::new_input_execution_port(&next_name)
+            }
         };
         ports.push(new_port);
         changed = true;

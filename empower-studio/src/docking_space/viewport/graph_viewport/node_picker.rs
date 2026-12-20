@@ -4,7 +4,7 @@ use empower_engine::node_graph::node::{
     NodeKind,
     node_kind::{
         BranchNode, FormulaNode, ImageNode, ListNode, LoopNode, NumberNode, PrintNode,
-        ReadFileNode, SubGraphNode, TextNode, VisualizeNode, WaitNode,
+        ReadFileNode, SequenceNode, SubGraphNode, TextNode, VisualizeNode, WaitNode,
     },
 };
 
@@ -126,6 +126,13 @@ static NODE_CATALOG: &[NodeCatalogEntry] = &[
         keywords: &["if", "else", "condition", "bool"],
         description: "Routes execution based on a boolean condition.",
         constructor: || Box::new(BranchNode),
+    },
+    NodeCatalogEntry {
+        name: "Sequence",
+        category: NodeCategory::FlowControl,
+        keywords: &["then", "order", "steps", "serial", "chain"],
+        description: "Runs each connected execution output step in order.",
+        constructor: || Box::new(SequenceNode::new()),
     },
     NodeCatalogEntry {
         name: "Loop",

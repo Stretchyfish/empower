@@ -18,6 +18,8 @@ mod print_node;
 pub use print_node::PrintNode;
 mod branch_node;
 pub use branch_node::BranchNode;
+mod sequence_node;
+pub use sequence_node::SequenceNode;
 mod loop_node;
 pub use loop_node::LoopNode;
 mod wait_node;

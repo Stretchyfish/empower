@@ -1,7 +1,7 @@
 use empower_engine::{
     node_graph::{
         node::{NodeKind, SettingsKind},
-        port::{PortDefinition, PortDirection},
+        port::{PortDefinition, PortDirection, PortKind},
     },
     value::{BaseType, ContainerKind, ValueType},
 };
@@ -17,6 +17,7 @@ pub const PORT_SPACING: f32 = GRID_SPACING * 2.0;
 pub const SETTING_ROW_HEIGHT: f32 = GRID_SPACING * 2.0;
 pub const PADDING: f32 = 20.0;
 pub const PORT_LIST_ROW_WIDTH: f32 = 440.0;
+pub const EXEC_PORT_LIST_ROW_WIDTH: f32 = 280.0;
 
 #[derive(Clone, Copy, Debug)]
 pub struct NodeLayout {
@@ -81,9 +82,13 @@ impl NodeLayout {
         let mut settings_row_count = 0usize;
         let mut has_port_list = false;
         for setting in settings {
-            if let SettingsKind::PortList { .. } = setting {
+            if let SettingsKind::PortList { port_kind, .. } = setting {
                 has_port_list = true;
-                width = width.max(PORT_LIST_ROW_WIDTH + PORT_LABEL_PADDING + PADDING);
+                let row_width = match port_kind {
+                    PortKind::Data => PORT_LIST_ROW_WIDTH + PORT_LABEL_PADDING + PADDING,
+                    PortKind::Execution => EXEC_PORT_LIST_ROW_WIDTH + PORT_LABEL_PADDING * 2.0,
+                };
+                width = width.max(row_width);
                 continue;
             }
             settings_row_count += 1;
@@ -160,7 +165,8 @@ impl NodeLayout {
 mod tests {
     use super::*;
     use empower_engine::node_graph::node::node_kind::{
-        BranchNode, FormulaNode, InputsNode, ListNode, OutputsNode, ReadFileNode, SubGraphNode,
+        BranchNode, FormulaNode, InputsNode, ListNode, OutputsNode, ReadFileNode, SequenceNode,
+        SubGraphNode,
     };
 
     #[test]
@@ -184,6 +190,7 @@ mod tests {
                     Box::new(populated_inputs),
                     Box::new(OutputsNode::new()),
                     Box::new(populated_outputs),
+                    Box::new(SequenceNode::new()),
                     Box::new(SubGraphNode::new()),
                 ];
                 for kind in &mut kinds {

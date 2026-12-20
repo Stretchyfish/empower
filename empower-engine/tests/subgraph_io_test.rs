@@ -5,7 +5,8 @@ use empower_engine::{
     node_graph::{
         NodeGraph,
         node::node_kind::{
-            BranchNode, FormulaNode, InputsNode, LoopNode, OutputsNode, PrintNode, SubGraphNode,
+            BranchNode, FormulaNode, InputsNode, LoopNode, OutputsNode, PrintNode, SequenceNode,
+            SubGraphNode,
         },
     },
     project::Project,
@@ -1042,4 +1043,154 @@ fn calling_legacy_graph_without_end_node_resumes_caller() {
     let (outputs, error) = run_project(&mut project);
     assert!(error.is_none());
     assert_eq!(outputs, vec!["inside", "inside"]);
+}
+
+#[test]
+fn sequence_node_runs_steps_in_order_before_triggering_outputs() {
+    let mut project = Project::new();
+    let sub_id = project
+        .assets
+        .create_asset(None, AssetKind::NodeGraph, "sequenced_sub")
+        .unwrap();
+
+    let sub_node = {
+        let sub = project.assets.get_node_graph_mut(&sub_id).unwrap();
+        let inputs_key = sub.start_node_key;
+        let outputs_key = sub.end_node_key.unwrap();
+
+        sub.nodes
+            .get_mut(&outputs_key)
+            .unwrap()
+            .kind
+            .as_any_mut()
+            .downcast_mut::<OutputsNode>()
+            .unwrap()
+            .add_data_port("result", ValueType::single(BaseType::Integer));
+        sub.refresh_node(&outputs_key);
+
+        let inputs = sub.get_node_handle(inputs_key);
+        let outputs = sub.get_node_handle(outputs_key);
+        let mut sequence_kind = SequenceNode::new();
+        sequence_kind.add_step("finish");
+        let sequence = sub.add_node(sequence_kind, None);
+        let loop_node = sub.add_node(LoopNode::ranged(), None);
+        let loop_print = sub.add_node(PrintNode, None);
+        let after_print = sub.add_node(PrintNode, None);
+
+        sub.set_port_value(loop_node.input_port_keys[1], Value::Integer(0))
+            .unwrap();
+        sub.set_port_value(loop_node.input_port_keys[2], Value::Integer(1))
+            .unwrap();
+        sub.set_port_value(loop_node.input_port_keys[3], Value::Integer(2))
+            .unwrap();
+        sub.set_port_value(loop_print.input_port_keys[1], Value::Text("loop".into()))
+            .unwrap();
+        sub.set_port_value(
+            after_print.input_port_keys[1],
+            Value::Text("after_loop".into()),
+        )
+        .unwrap();
+        sub.set_port_value(outputs.input_port_keys[1], Value::Integer(42))
+            .unwrap();
+
+        sub.add_connection(&inputs.output_port_keys[0], &sequence.input_port_keys[0])
+            .unwrap();
+        sub.add_connection(&sequence.output_port_keys[0], &loop_node.input_port_keys[0])
+            .unwrap();
+        sub.add_connection(
+            &loop_node.output_port_keys[0],
+            &loop_print.input_port_keys[0],
+        )
+        .unwrap();
+        sub.add_connection(
+            &sequence.output_port_keys[1],
+            &after_print.input_port_keys[0],
+        )
+        .unwrap();
+        sub.add_connection(&sequence.output_port_keys[2], &outputs.input_port_keys[0])
+            .unwrap();
+
+        SubGraphNode::from(sub_id, sub)
+    };
+
+    {
+        let entry = project
+            .assets
+            .get_node_graph_mut(&project.entry_graph)
+            .unwrap();
+        let start = entry.get_node_handle(entry.start_node_key);
+        let call = entry.add_node(sub_node, None);
+        let caller_print = entry.add_node(PrintNode, None);
+
+        entry
+            .add_connection(&start.output_port_keys[0], &call.input_port_keys[0])
+            .unwrap();
+        entry
+            .add_connection(&call.output_port_keys[0], &caller_print.input_port_keys[0])
+            .unwrap();
+        entry
+            .add_connection(&call.output_port_keys[1], &caller_print.input_port_keys[1])
+            .unwrap();
+    }
+
+    let (outputs, error) = run_project(&mut project);
+    assert!(error.is_none());
+    assert_eq!(outputs, vec!["loop", "loop", "after_loop", "42"]);
+}
+
+#[test]
+fn sequence_node_removing_middle_step_preserves_remaining_wires() {
+    let mut project = Project::new();
+    {
+        let entry = project
+            .assets
+            .get_node_graph_mut(&project.entry_graph)
+            .unwrap();
+        let start = entry.get_node_handle(entry.start_node_key);
+        let mut sequence_kind = SequenceNode::new();
+        sequence_kind.add_step("step_3");
+        let sequence = entry.add_node(sequence_kind, None);
+        let print_1 = entry.add_node(PrintNode, None);
+        let print_2 = entry.add_node(PrintNode, None);
+        let print_3 = entry.add_node(PrintNode, None);
+
+        entry
+            .set_port_value(print_1.input_port_keys[1], Value::Text("first".into()))
+            .unwrap();
+        entry
+            .set_port_value(print_2.input_port_keys[1], Value::Text("second".into()))
+            .unwrap();
+        entry
+            .set_port_value(print_3.input_port_keys[1], Value::Text("third".into()))
+            .unwrap();
+
+        entry
+            .add_connection(&start.output_port_keys[0], &sequence.input_port_keys[0])
+            .unwrap();
+        entry
+            .add_connection(&sequence.output_port_keys[0], &print_1.input_port_keys[0])
+            .unwrap();
+        entry
+            .add_connection(&sequence.output_port_keys[1], &print_2.input_port_keys[0])
+            .unwrap();
+        entry
+            .add_connection(&sequence.output_port_keys[2], &print_3.input_port_keys[0])
+            .unwrap();
+
+        entry
+            .nodes
+            .get_mut(&sequence.node_key)
+            .unwrap()
+            .kind
+            .as_any_mut()
+            .downcast_mut::<SequenceNode>()
+            .unwrap()
+            .ports
+            .remove(1);
+        entry.refresh_node(&sequence.node_key);
+    }
+
+    let (outputs, error) = run_project(&mut project);
+    assert!(error.is_none());
+    assert_eq!(outputs, vec!["first", "third"]);
 }
