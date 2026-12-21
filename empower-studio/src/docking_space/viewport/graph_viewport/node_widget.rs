@@ -56,6 +56,7 @@ pub fn show(
         node_key,
         current_graph_id,
         node,
+        &node_graph.variables,
         graph_viewport_title,
         graph_viewport_actions,
         area_select,

@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use empower_engine::{
     assets::{AssetId, AssetKind, AssetMeta},
     node_graph::{
-        Node, NodeGraphKey,
+        Node, NodeGraphKey, VariableReference, VariableScope, VariableTable,
         node::{NodeKind, SettingsKind},
         port::{PortDefinition, PortDirection, PortKind},
     },
@@ -29,6 +29,7 @@ pub fn show(
     node_key: &NodeGraphKey,
     current_graph_id: &AssetId,
     node: &mut Node,
+    variables: &VariableTable,
     graph_viewport_title: &String,
     graph_viewport_actions: &mut VecDeque<GraphViewportAction>,
     area_select: &mut Option<AreaSelect>,
@@ -82,6 +83,7 @@ pub fn show(
         current_graph_id,
         node.position,
         node.kind.as_mut(),
+        variables,
         graph_viewport_title,
         graph_viewport_actions,
         settings_rect,
@@ -97,6 +99,7 @@ fn show_settings(
     current_graph_id: &AssetId,
     node_position: egui::Pos2,
     node_kind: &mut dyn NodeKind,
+    variables: &VariableTable,
     graph_viewport_title: &String,
     graph_viewport_actions: &mut VecDeque<GraphViewportAction>,
     settings_rect: egui::Rect,
@@ -151,6 +154,7 @@ fn show_settings(
             setting_index,
             graph_viewport_actions,
             asset_meta,
+            variables,
         );
 
         if changed {
@@ -178,6 +182,7 @@ fn show_setting(
     setting_index: usize,
     graph_viewport_actions: &mut VecDeque<GraphViewportAction>,
     asset_meta: &HashMap<AssetId, AssetMeta>,
+    variables: &VariableTable,
 ) -> bool {
     match setting {
         SettingsKind::Text { label, value } => {
@@ -349,6 +354,46 @@ fn show_setting(
                         .collect();
                     for (id, meta) in options {
                         ui.selectable_value(value, Some(id), &meta.name);
+                    }
+                });
+            *value != previous_value
+        }
+        SettingsKind::Variable { label, value } => {
+            let row_width = node_width - NODE_EDIT_AND_LABEL_BUFFER * 2.0;
+            let mut row_ui = setting_row(
+                ui,
+                (graph_viewport_title, "setting_row", node_key, setting_index),
+                row_position,
+                row_width,
+                row_height,
+                egui::Align::Min,
+            );
+            show_combo_label(&mut row_ui, label);
+
+            let selected_name = match *value {
+                Some(VariableReference {
+                    scope: VariableScope::Local,
+                    variable_id,
+                }) => variables
+                    .get(variable_id)
+                    .map(|definition| definition.name.as_str())
+                    .unwrap_or("unknown"),
+                None => "None",
+            };
+
+            let previous_value = *value;
+            egui::ComboBox::from_id_salt((graph_viewport_title, node_key, setting_index))
+                .width(row_ui.available_width())
+                .truncate()
+                .selected_text(selected_name)
+                .show_ui(&mut row_ui, |ui| {
+                    ui.selectable_value(value, None, "None");
+                    for definition in variables.variables() {
+                        ui.selectable_value(
+                            value,
+                            Some(VariableReference::local(definition.id)),
+                            format!("{} ({})", definition.name, definition.value_type),
+                        );
                     }
                 });
             *value != previous_value

@@ -11,17 +11,22 @@ pub use node::Node;
 
 pub mod port;
 pub use port::Port;
+
+pub mod variable;
 use serde::{Deserialize, Serialize};
+pub use variable::{
+    VariableDefinition, VariableId, VariableReference, VariableScope, VariableTable,
+};
 
 use crate::{
     node_graph::{
         node::{
             NodeKind,
-            node_kind::{InputsNode, OutputsNode, StartNode},
+            node_kind::{GetVariableNode, InputsNode, OutputsNode, SetVariableNode, StartNode},
         },
         port::{PortDefinition, PortDirection},
     },
-    value::Value,
+    value::{Value, ValueType},
 };
 
 pub type NodeGraphKey = i32;
@@ -37,6 +42,9 @@ pub struct NodeGraph {
 
     pub connections_in: HashMap<NodeGraphKey, NodeGraphKey>, // inputs -> outputs
     pub connections_out: HashMap<NodeGraphKey, HashSet<NodeGraphKey>>, // outputs -> inputs
+
+    #[serde(default)]
+    pub variables: VariableTable,
 }
 
 impl NodeGraph {
@@ -51,6 +59,8 @@ impl NodeGraph {
 
             connections_out: HashMap::new(),
             connections_in: HashMap::new(),
+
+            variables: VariableTable::new(),
         };
 
         let _ = node_graph.add_node(StartNode, None);
@@ -82,6 +92,8 @@ impl NodeGraph {
 
             connections_out: HashMap::new(),
             connections_in: HashMap::new(),
+
+            variables: VariableTable::new(),
         };
 
         let inputs_handle =
@@ -589,5 +601,144 @@ impl NodeGraph {
         }
 
         Vec::new()
+    }
+
+    pub fn add_local_variable(
+        &mut self,
+        name: impl Into<String>,
+        value_type: ValueType,
+        default_value: Option<Value>,
+    ) -> VariableId {
+        self.variables.add(name, value_type, default_value)
+    }
+
+    pub fn rename_local_variable(
+        &mut self,
+        variable_id: VariableId,
+        name: impl Into<String>,
+    ) -> bool {
+        self.variables.rename(variable_id, name)
+    }
+
+    pub fn set_local_variable_type(
+        &mut self,
+        variable_id: VariableId,
+        value_type: ValueType,
+    ) -> Vec<NodeGraphKey> {
+        if !self.variables.set_type(variable_id, value_type) {
+            return Vec::new();
+        }
+        self.sync_variable_nodes()
+    }
+
+    pub fn set_local_variable_default_value(
+        &mut self,
+        variable_id: VariableId,
+        value: Value,
+    ) -> Result<(), String> {
+        self.variables.set_default_value(variable_id, value)
+    }
+
+    pub fn remove_local_variable(&mut self, variable_id: VariableId) -> Vec<NodeGraphKey> {
+        if self.variables.remove(variable_id).is_none() {
+            return Vec::new();
+        }
+        self.sync_variable_nodes()
+    }
+
+    pub fn sync_variable_node(&mut self, node_key: NodeGraphKey) -> Vec<NodeGraphKey> {
+        let Some(node) = self.nodes.get_mut(&node_key) else {
+            return Vec::new();
+        };
+
+        let mut updated_variable_node = false;
+        if let Some(get_node) = node.kind.as_any_mut().downcast_mut::<GetVariableNode>() {
+            updated_variable_node = true;
+            match get_node.variable {
+                Some(VariableReference {
+                    scope: VariableScope::Local,
+                    variable_id,
+                }) => {
+                    if let Some(definition) = self.variables.get(variable_id) {
+                        get_node.cached_value_type = Some(definition.value_type);
+                    } else {
+                        get_node.variable = None;
+                        get_node.cached_value_type = None;
+                    }
+                }
+                None => {
+                    get_node.cached_value_type = None;
+                }
+            }
+        } else if let Some(set_node) = node.kind.as_any_mut().downcast_mut::<SetVariableNode>() {
+            updated_variable_node = true;
+            match set_node.variable {
+                Some(VariableReference {
+                    scope: VariableScope::Local,
+                    variable_id,
+                }) => {
+                    if let Some(definition) = self.variables.get(variable_id) {
+                        set_node.cached_value_type = Some(definition.value_type);
+                    } else {
+                        set_node.variable = None;
+                        set_node.cached_value_type = None;
+                    }
+                }
+                None => {
+                    set_node.cached_value_type = None;
+                }
+            }
+        }
+
+        if !updated_variable_node {
+            return Vec::new();
+        }
+
+        let (expected_inputs, expected_outputs, current_inputs, current_outputs) = {
+            let node = self.nodes.get(&node_key).unwrap();
+            (
+                node.kind.input_port_definitions(),
+                node.kind.output_port_definitions(),
+                node.input_port_keys.clone(),
+                node.output_port_keys.clone(),
+            )
+        };
+
+        let inputs_match = current_inputs.len() == expected_inputs.len()
+            && current_inputs
+                .iter()
+                .zip(&expected_inputs)
+                .all(|(port_key, definition)| {
+                    self.ports
+                        .get(port_key)
+                        .is_some_and(|port| port.matches_definition(definition))
+                });
+        let outputs_match = current_outputs.len() == expected_outputs.len()
+            && current_outputs
+                .iter()
+                .zip(&expected_outputs)
+                .all(|(port_key, definition)| {
+                    self.ports
+                        .get(port_key)
+                        .is_some_and(|port| port.matches_definition(definition))
+                });
+
+        if inputs_match && outputs_match {
+            return Vec::new();
+        }
+
+        let mut old_port_keys = current_inputs;
+        old_port_keys.extend(current_outputs);
+        self.refresh_node(&node_key);
+        old_port_keys
+    }
+
+    pub fn sync_variable_nodes(&mut self) -> Vec<NodeGraphKey> {
+        let node_keys: Vec<NodeGraphKey> = self.nodes.keys().copied().collect();
+        let mut stale_port_keys = Vec::new();
+        for node_key in node_keys {
+            stale_port_keys.extend(self.sync_variable_node(node_key));
+        }
+        stale_port_keys
     }
 }

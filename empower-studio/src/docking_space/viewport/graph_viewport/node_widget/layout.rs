@@ -112,6 +112,7 @@ impl NodeLayout {
                     (label, choice_width + 40.0)
                 }
                 SettingsKind::Asset { label, .. } => (label, ui.spacing().combo_width + 40.0),
+                SettingsKind::Variable { label, .. } => (label, ui.spacing().combo_width + 40.0),
                 SettingsKind::OpenGraph { .. } => ("", 200.0),
                 SettingsKind::PortList { .. } => unreachable!(),
             };

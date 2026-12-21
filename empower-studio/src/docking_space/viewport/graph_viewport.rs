@@ -39,6 +39,9 @@ use node_picker::NodePicker;
 mod selected_nodes_quick_menu;
 use selected_nodes_quick_menu::SelectedNodesQuickMenu;
 
+mod variables_menu;
+use variables_menu::VariablesMenu;
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct GraphViewport {
     pub graph_asset_id: AssetId,
@@ -64,6 +67,9 @@ pub struct GraphViewport {
 
     #[serde(skip)]
     selected_nodes_quick_menu: SelectedNodesQuickMenu,
+
+    #[serde(skip)]
+    variables_menu: VariablesMenu,
 }
 
 impl GraphViewport {
@@ -86,7 +92,12 @@ impl GraphViewport {
             area_select: None,
             node_picker: NodePicker::new(),
             selected_nodes_quick_menu: SelectedNodesQuickMenu::new(),
+            variables_menu: VariablesMenu::new(),
         }
+    }
+
+    pub fn set_variables_menu_open(&mut self, open: bool) {
+        self.variables_menu.set_open(open);
     }
 }
 
@@ -220,6 +231,18 @@ impl GraphViewport {
 
         let mouse_is_inside_viewport = ui.ui_contains_pointer();
         let viewport_rect = ui.max_rect();
+
+        let variables_change =
+            self.variables_menu
+                .show(ui, viewport_rect, viewport_name, node_graph, asset_meta);
+        if variables_change.modified_graph {
+            graph_viewport_actions.push_back(GraphViewportAction::VariablesModified {
+                stale_port_keys: variables_change.stale_port_keys,
+            });
+        }
+        if variables_change.pointer_over_ui {
+            drag_pan_button = egui::DragPanButtons::empty();
+        }
 
         let cached_port_positions = &mut cache.session.cached_port_positions;
         let cached_editable_port_values = &mut cache.session.cached_editable_port_value;
@@ -433,7 +456,9 @@ impl GraphViewport {
                     mouse_scene_position - self.mouse_scene_position_last_frame;
                 self.mouse_scene_position_last_frame = mouse_scene_position;
 
-                if !picker_was_open || user_inputs.clicked_secondary_mouse_button {
+                if (!picker_was_open || user_inputs.clicked_secondary_mouse_button)
+                    && !variables_change.pointer_over_ui
+                {
                     self.process_canvas_background_user_inputs(user_inputs, graph_viewport_actions);
                 }
             });
@@ -624,6 +649,12 @@ impl GraphViewport {
             .assets
             .get_node_graph_mut(&self.graph_asset_id)
             .unwrap();
+
+        let stale_variable_ports = graph.sync_variable_node(node_key);
+        for port_key in stale_variable_ports {
+            cache.session.cached_port_positions.remove(&port_key);
+            cache.session.cached_editable_port_value.remove(&port_key);
+        }
 
         let node = graph.nodes.get(&node_key).unwrap();
         let expected_inputs = node.kind.input_port_definitions();
@@ -850,6 +881,19 @@ impl GraphViewport {
                 GraphViewportAction::NodeSettingsChanged { node_key } => {
                     self.apply_node_settings_change(studio_context, node_key);
                 }
+                GraphViewportAction::VariablesModified { stale_port_keys } => {
+                    let (project, cache) = studio_context.get_project_mut_and_cache_mut();
+                    for port_key in &stale_port_keys {
+                        cache.session.cached_port_positions.remove(port_key);
+                        cache.session.cached_editable_port_value.remove(port_key);
+                    }
+                    if let Some(selected_port) = self.selected_port
+                        && stale_port_keys.contains(&selected_port)
+                    {
+                        self.selected_port = None;
+                    }
+                    project.assets.modified_assets.insert(self.graph_asset_id);
+                }
                 GraphViewportAction::RequestNewGraphViewportOrFocus { graph_id } => {
                     studio_context.request_add_or_focus_graph_viewport(graph_id);
                 }
@@ -959,6 +1003,9 @@ pub enum GraphViewportAction {
     SecondaryClickedBackground,
     NodeSettingsChanged {
         node_key: NodeGraphKey,
+    },
+    VariablesModified {
+        stale_port_keys: Vec<NodeGraphKey>,
     },
     PortEditWasChanged {
         port_key: NodeGraphKey,

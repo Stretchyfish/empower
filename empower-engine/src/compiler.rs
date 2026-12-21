@@ -3,11 +3,14 @@ use std::collections::{HashMap, HashSet};
 use crate::assets::AssetId;
 use crate::assets::Assets;
 use crate::assets::LoadedAssets;
+use crate::node_graph::Node;
 use crate::node_graph::NodeGraph;
 use crate::node_graph::NodeGraphKey;
 use crate::node_graph::Port;
+use crate::node_graph::node::node_kind::{GetVariableNode, SetVariableNode};
 use crate::node_graph::port;
 use crate::node_graph::port::PortKind;
+use crate::node_graph::variable::{VariableId, VariableScope};
 use crate::project::{Project, ProjectState};
 use crate::value::{Value, ValueType};
 
@@ -153,6 +156,17 @@ pub fn compile_graph(
 
     let mut compiled_graph_context = CompiledGraphContext::new(graph_id);
 
+    for variable in node_graph.variables.variables() {
+        let register = compiled_graph_context.register_size;
+        compiled_graph_context
+            .local_variable_registers
+            .insert(variable.id, register);
+        compiled_graph_context
+            .default_registers
+            .push((register, variable.default_value.clone()));
+        compiled_graph_context.register_size += 1;
+    }
+
     if let Some(end_node_key) = node_graph.end_node_key
         && let Some(end_node) = node_graph.nodes.get(&end_node_key)
     {
@@ -269,6 +283,18 @@ fn compile_node_chain(
     let compiled_inputs = allocate_input_port_registers(ctx, node_key, &inputs, node_graph)?;
     let output_register_addresses = allocate_output_port_registers(ctx, &outputs);
 
+    // Pure data nodes are only cached within a single execution node's pull so mutations
+    // (such as variable writes or loop ticks) cannot cause later execution nodes to read
+    // stale derived values.
+    if is_execution_node(node_graph, node_key) {
+        ctx.allocated_ports.retain(|port_key, _| {
+            node_graph
+                .ports
+                .get(port_key)
+                .is_some_and(|port| is_execution_node(node_graph, &port.node_key))
+        });
+    }
+
     if node_graph.end_node_key == Some(*node_key) {
         for (compiled_input, target_register) in
             compiled_inputs.iter().zip(ctx.output_registers.clone())
@@ -282,29 +308,30 @@ fn compile_node_chain(
         }
     }
 
-    let node_compile_plan = node.kind.compile(
+    let node_compile_plan = match try_compile_variable_node(
+        ctx,
+        node_graph,
+        node_key,
+        node,
         &compiled_inputs,
         &output_register_addresses,
-        assets,
-        project_state,
-    )?;
+    )? {
+        Some(plan) => plan,
+        None => node.kind.compile(
+            &compiled_inputs,
+            &output_register_addresses,
+            assets,
+            project_state,
+        )?,
+    };
 
     let mut labels: HashMap<&'static str, InstructionAddress> = HashMap::new();
     let mut pending_jumps: HashMap<&'static str, Vec<InstructionAddress>> = HashMap::new();
-    let has_conditional_control_flow = node_compile_plan.steps.iter().any(|step| {
-        matches!(
-            step,
-            CompilePlanStep::JumpIfFalse(_, _) | CompilePlanStep::JumpIfTrue(_, _)
-        )
-    });
 
     for step in node_compile_plan.steps {
         match step {
             CompilePlanStep::Emit(instruction) => ctx.add_instruction(node_key, instruction),
             CompilePlanStep::CompileFromOutput(port_index) => {
-                let pre_branch_ports = has_conditional_control_flow
-                    .then(|| ctx.allocated_ports.keys().copied().collect::<HashSet<_>>());
-
                 compile_nodes_connected_to_port(
                     ctx,
                     assets,
@@ -313,19 +340,6 @@ fn compile_node_chain(
                     node_key,
                     project_state,
                 )?;
-
-                // Pure data nodes compiled inside a conditional branch or 0-iteration loop
-                // do not dominate code after the branch/loop, so do not reuse their registers
-                // outside that scope.
-                if let Some(pre_branch_ports) = pre_branch_ports {
-                    ctx.allocated_ports.retain(|port_key, _| {
-                        pre_branch_ports.contains(port_key)
-                            || node_graph
-                                .ports
-                                .get(port_key)
-                                .is_some_and(|port| is_execution_node(node_graph, &port.node_key))
-                    });
-                }
             }
             CompilePlanStep::QueueGraph(graph_id) => {
                 ctx.additional_graphs_to_compile.push(graph_id)
@@ -403,6 +417,112 @@ fn compile_node_chain(
     Ok(())
 }
 
+fn try_compile_variable_node(
+    ctx: &CompiledGraphContext,
+    node_graph: &NodeGraph,
+    node_key: &NodeGraphKey,
+    node: &Node,
+    compiled_inputs: &[CompiledInput],
+    output_register_addresses: &[RegisterAddress],
+) -> Result<Option<CompilePlan>, String> {
+    if let Some(get_node) = node.kind.as_any().downcast_ref::<GetVariableNode>() {
+        let Some(reference) = get_node.variable else {
+            return Err(format!(
+                "Get variable node ({}) has no variable selected",
+                node_key
+            ));
+        };
+
+        let (definition, variable_register) = match reference.scope {
+            VariableScope::Local => {
+                let Some(definition) = node_graph.variables.get(reference.variable_id) else {
+                    return Err(format!(
+                        "Get variable node ({}) references missing local variable {}",
+                        node_key, reference.variable_id
+                    ));
+                };
+                let Some(&variable_register) =
+                    ctx.local_variable_registers.get(&reference.variable_id)
+                else {
+                    return Err(format!(
+                        "Local variable '{}' ({}) has no allocated register",
+                        definition.name, reference.variable_id
+                    ));
+                };
+                (definition, variable_register)
+            }
+        };
+
+        if get_node.cached_value_type != Some(definition.value_type)
+            || output_register_addresses.len() != 1
+        {
+            return Err(format!(
+                "Get variable node ({}) port type is out of sync with variable '{}'",
+                node_key, definition.name
+            ));
+        }
+
+        return Ok(Some(CompilePlan {
+            steps: vec![CompilePlanStep::Emit(Instruction::Copy(
+                variable_register,
+                output_register_addresses[0],
+            ))],
+        }));
+    }
+
+    if let Some(set_node) = node.kind.as_any().downcast_ref::<SetVariableNode>() {
+        let Some(reference) = set_node.variable else {
+            return Err(format!(
+                "Set variable node ({}) has no variable selected",
+                node_key
+            ));
+        };
+
+        let (definition, variable_register) = match reference.scope {
+            VariableScope::Local => {
+                let Some(definition) = node_graph.variables.get(reference.variable_id) else {
+                    return Err(format!(
+                        "Set variable node ({}) references missing local variable {}",
+                        node_key, reference.variable_id
+                    ));
+                };
+                let Some(&variable_register) =
+                    ctx.local_variable_registers.get(&reference.variable_id)
+                else {
+                    return Err(format!(
+                        "Local variable '{}' ({}) has no allocated register",
+                        definition.name, reference.variable_id
+                    ));
+                };
+                (definition, variable_register)
+            }
+        };
+
+        if set_node.cached_value_type != Some(definition.value_type)
+            || compiled_inputs.len() != 1
+            || output_register_addresses.len() != 1
+        {
+            return Err(format!(
+                "Set variable node ({}) port type is out of sync with variable '{}'",
+                node_key, definition.name
+            ));
+        }
+
+        let input_register = compiled_inputs[0].register;
+        let snapshot_output_register = output_register_addresses[0];
+
+        return Ok(Some(CompilePlan {
+            steps: vec![
+                CompilePlanStep::Emit(Instruction::Copy(input_register, variable_register)),
+                CompilePlanStep::Emit(Instruction::Copy(input_register, snapshot_output_register)),
+                CompilePlanStep::CompileFromOutput(0),
+            ],
+        }));
+    }
+
+    Ok(None)
+}
+
 fn check_node_graph_compile_integrity(node_graph: &NodeGraph) -> Result<(), String> {
     for (port_key, port) in &node_graph.ports {
         match port.kind {
@@ -437,6 +557,12 @@ fn detect_assets_to_preload(node_graph: &NodeGraph) -> Vec<AssetId> {
             && assset_id.is_some()
         {
             asset_to_load.push(assset_id.unwrap());
+        }
+    }
+
+    for variable in node_graph.variables.variables() {
+        if let Value::Image(Some(asset_id)) = &variable.default_value {
+            asset_to_load.push(*asset_id);
         }
     }
 
@@ -705,6 +831,7 @@ fn allocate_output_port_registers(
 pub struct CompiledGraphContext {
     pub graph_id: AssetId,
     pub allocated_ports: HashMap<NodeGraphKey, RegisterAddress>,
+    pub local_variable_registers: HashMap<VariableId, RegisterAddress>,
     pub active_data_nodes: HashSet<NodeGraphKey>,
 
     pub register_size: i32,
@@ -722,6 +849,7 @@ impl CompiledGraphContext {
         Self {
             graph_id,
             allocated_ports: HashMap::new(),
+            local_variable_registers: HashMap::new(),
             active_data_nodes: HashSet::new(),
 
             register_size: 0,
