@@ -1,7 +1,4 @@
-use empower_engine::scene::{
-    Scene2D,
-    scene_2d::{Component2D, Shape2D, ShapeRenderer2D, Transform2D},
-};
+use empower_engine::scene::{Component, Quat, Scene, Shape2D, ShapeRenderer2D, Transform, Vec3};
 use serde::{Deserialize, Serialize};
 
 // A component defined outside the engine needs no downcasting or cloning boilerplate.
@@ -11,7 +8,7 @@ struct Label {
 }
 
 #[typetag::serde]
-impl Component2D for Label {
+impl Component for Label {
     fn name(&self) -> &str {
         "Label"
     }
@@ -26,20 +23,20 @@ fn renderer(shape: Shape2D) -> ShapeRenderer2D {
 
 #[test]
 fn objects_start_empty_with_a_mandatory_identity_transform() {
-    let mut scene = Scene2D::new();
+    let mut scene = Scene::new();
     assert_eq!(scene.objects().len(), 0);
     let id = scene.add_object("Ball").unwrap();
     let ball = scene.get_object(id).unwrap();
     assert_eq!(ball.name, "Ball");
     assert_eq!(ball.components().len(), 0);
-    assert_eq!(ball.transform.position, [0.0, 0.0]);
-    assert_eq!(ball.transform.rotation, 0.0);
-    assert_eq!(ball.transform.scale, [1.0, 1.0]);
+    assert_eq!(ball.transform.position, Vec3::ZERO);
+    assert_eq!(ball.transform.rotation, Quat::IDENTITY);
+    assert_eq!(ball.transform.scale, Vec3::ONE);
 }
 
 #[test]
 fn removal_preserves_order_and_replacing_object_state_preserves_identity() {
-    let mut scene = Scene2D::new();
+    let mut scene = Scene::new();
     let first = scene.add_object("First").unwrap();
     let middle = scene.add_object("Middle").unwrap();
     let last = scene.add_object("Last").unwrap();
@@ -58,7 +55,7 @@ fn removal_preserves_order_and_replacing_object_state_preserves_identity() {
 
 #[test]
 fn repeated_components_are_accessed_and_removed_in_attachment_order() {
-    let mut scene = Scene2D::new();
+    let mut scene = Scene::new();
     let id = scene.add_object("Shapes").unwrap();
     let object = scene.get_object_mut(id).unwrap();
     let circle = renderer(Shape2D::Circle { radius: 2.0 });
@@ -92,13 +89,13 @@ fn repeated_components_are_accessed_and_removed_in_attachment_order() {
 
 #[test]
 fn cloning_and_json_round_trip_preserve_independent_components_and_retired_ids() {
-    let mut scene = Scene2D::new();
+    let mut scene = Scene::new();
     let id = scene.add_object("Player").unwrap();
     let object = scene.get_object_mut(id).unwrap();
-    let transform = Transform2D {
-        position: [-2.0, 3.0],
-        rotation: std::f32::consts::FRAC_PI_2,
-        scale: [0.5, 1.5],
+    let transform = Transform {
+        position: Vec3::new(-2.0, 3.0, 5.0),
+        rotation: Quat::from_rotation_x(std::f32::consts::FRAC_PI_2),
+        scale: Vec3::new(0.5, 1.5, 2.0),
     };
     object.transform = transform;
     let circle = renderer(Shape2D::Circle { radius: 0.25 });
@@ -127,7 +124,7 @@ fn cloning_and_json_round_trip_preserve_independent_components_and_retired_ids()
         "Original"
     );
 
-    let mut loaded: Scene2D = serde_json::from_str(&serde_json::to_string(&copy).unwrap()).unwrap();
+    let mut loaded = Scene::from_json(&copy.to_json().unwrap()).unwrap();
     let player = loaded.get_object(id).unwrap();
     assert_eq!(player.transform, transform);
     assert_eq!(player.get_component::<ShapeRenderer2D>(), Some(&circle));
@@ -138,7 +135,7 @@ fn cloning_and_json_round_trip_preserve_independent_components_and_retired_ids()
 
 #[test]
 fn invalid_dimensions_and_nonfinite_transforms_cannot_be_saved() {
-    let mut scene = Scene2D::new();
+    let mut scene = Scene::new();
     let id = scene.add_object("Invalid").unwrap();
     let object = scene.get_object_mut(id).unwrap();
     for shape in [
@@ -160,22 +157,28 @@ fn invalid_dimensions_and_nonfinite_transforms_cannot_be_saved() {
         .add_component(renderer(Shape2D::Circle { radius: 1.0 }))
         .unwrap();
     object.get_component_mut::<ShapeRenderer2D>().unwrap().shape = Shape2D::Circle { radius: -1.0 };
-    assert!(serde_json::to_string(&scene).is_err());
+    assert!(scene.validate().is_err());
+    assert!(scene.to_json().is_err());
     let object = scene.get_object_mut(id).unwrap();
     object.remove_component::<ShapeRenderer2D>();
     object.transform.position[0] = f32::NAN;
-    assert!(serde_json::to_string(&scene).is_err());
+    assert!(scene.validate().is_err());
+    assert!(scene.to_json().is_err());
+
+    scene.get_object_mut(id).unwrap().transform = Transform::default();
+    assert!(scene.validate().is_ok());
+    assert!(scene.to_json().is_ok());
 }
 
 #[test]
 fn loading_preserves_draw_order_independently_of_ids() {
-    let mut scene = Scene2D::new();
+    let mut scene = Scene::new();
     let first = scene.add_object("First").unwrap();
     let second = scene.add_object("Second").unwrap();
     let mut saved = serde_json::to_value(&scene).unwrap();
     saved["objects"].as_array_mut().unwrap().reverse();
 
-    let loaded: Scene2D = serde_json::from_value(saved).unwrap();
+    let loaded = Scene::from_json(&saved.to_string()).unwrap();
     assert_eq!(
         loaded
             .objects()
@@ -187,7 +190,7 @@ fn loading_preserves_draw_order_independently_of_ids() {
 
 #[test]
 fn loading_rejects_bad_ids_and_invalid_geometry() {
-    let mut scene = Scene2D::new();
+    let mut scene = Scene::new();
     let id = scene.add_object("First").unwrap();
     scene.add_object("Second").unwrap();
     scene
@@ -208,24 +211,62 @@ fn loading_rejects_bad_ids_and_invalid_geometry() {
     ] {
         let mut corrupted = saved.clone();
         *corrupted.pointer_mut(path).unwrap() = value.into();
-        assert!(
-            serde_json::from_value::<Scene2D>(corrupted).is_err(),
-            "{path}"
-        );
+        let json = corrupted.to_string();
+        let unchecked: Scene = serde_json::from_str(&json).unwrap();
+        assert!(unchecked.validate().is_err(), "{path}");
+        assert!(unchecked.to_json().is_err(), "{path}");
+        assert!(Scene::from_json(&json).is_err(), "{path}");
     }
 }
 
 #[test]
 fn id_exhaustion_fails_without_mutating_the_scene() {
-    let mut scene: Scene2D = serde_json::from_value(serde_json::json!({
-        "next_object_id": u64::MAX - 1, "objects": []
-    }))
-    .unwrap();
+    let saved = serde_json::json!({"next_object_id": u64::MAX - 1, "objects": []});
+    let mut scene = Scene::from_json(&saved.to_string()).unwrap();
     let last = scene.add_object("Last").unwrap();
     assert!(scene.add_object("Overflow").is_err());
     assert_eq!(scene.objects().len(), 1);
-    let mut loaded: Scene2D =
-        serde_json::from_str(&serde_json::to_string(&scene).unwrap()).unwrap();
+    let mut loaded = Scene::from_json(&scene.to_json().unwrap()).unwrap();
     assert!(loaded.add_object("Overflow").is_err());
     assert_eq!(loaded.get_object(last).unwrap().name, "Last");
+}
+
+#[test]
+fn scenes_reject_invalid_rotations_on_save_and_load() {
+    let mut scene = Scene::new();
+    let id = scene.add_object("Rotated").unwrap();
+    let mut saved = serde_json::to_value(&scene).unwrap();
+    for rotation in [
+        Quat::from_xyzw(0.0, 0.0, 0.0, 0.0),
+        Quat::from_xyzw(1.0, 2.0, 3.0, 4.0),
+    ] {
+        scene.get_object_mut(id).unwrap().transform.rotation = rotation;
+        assert!(scene.to_json().is_err());
+        saved["objects"][0]["object"]["transform"]["rotation"] = serde_json::json!(rotation);
+        assert!(Scene::from_json(&saved.to_string()).is_err());
+    }
+    scene.get_object_mut(id).unwrap().transform.rotation = Quat::NAN;
+    assert!(scene.to_json().is_err());
+}
+
+#[test]
+fn scene_json_preserves_the_serde_format_and_reports_parse_errors() {
+    let mut scene = Scene::new();
+    scene.add_object("Ball").unwrap();
+    let json = scene.to_json().unwrap();
+    let saved: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(saved, serde_json::to_value(&scene).unwrap());
+    assert!(Scene::from_json("{").is_err());
+    assert!(Scene::from_json("{}").is_err());
+}
+
+#[test]
+fn transform_scales_and_rotates_all_three_axes_before_translation() {
+    let transform = Transform {
+        position: Vec3::new(4.0, 5.0, 6.0),
+        rotation: Quat::from_rotation_x(std::f32::consts::FRAC_PI_2),
+        scale: Vec3::new(2.0, 3.0, 4.0),
+    };
+    let point = transform.transform_point(Vec3::ONE);
+    assert!(point.abs_diff_eq(Vec3::new(6.0, 1.0, 9.0), 1e-5));
 }

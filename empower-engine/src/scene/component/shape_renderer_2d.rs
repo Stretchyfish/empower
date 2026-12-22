@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use super::Component2D;
-use crate::scene::scene_2d::Shape2D;
+use super::Component;
+use crate::scene::Shape2D;
 
 /// Describes a visible shape without tying it to a particular renderer.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -12,7 +12,7 @@ pub struct ShapeRenderer2D {
 }
 
 #[typetag::serde]
-impl Component2D for ShapeRenderer2D {
+impl Component for ShapeRenderer2D {
     fn name(&self) -> &str {
         "Shape Renderer"
     }

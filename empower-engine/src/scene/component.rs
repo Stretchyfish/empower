@@ -3,9 +3,9 @@ use std::any::Any;
 mod shape_renderer_2d;
 pub use shape_renderer_2d::ShapeRenderer2D;
 
-/// A serializable capability attached to a 2D object.
+/// A serializable capability attached to a scene object.
 #[typetag::serde]
-pub trait Component2D: Component2DSupport {
+pub trait Component: ComponentSupport {
     fn name(&self) -> &str;
 
     /// Checked when attaching a component and when saving or loading a scene.
@@ -15,14 +15,14 @@ pub trait Component2D: Component2DSupport {
 }
 
 /// Provides cloning and downcasting for every concrete, cloneable component.
-pub trait Component2DSupport {
-    fn clone_box(&self) -> Box<dyn Component2D>;
+pub trait ComponentSupport {
+    fn clone_box(&self) -> Box<dyn Component>;
     fn as_any(&self) -> &dyn Any;
     fn as_any_mut(&mut self) -> &mut dyn Any;
 }
 
-impl<T: Component2D + Clone + 'static> Component2DSupport for T {
-    fn clone_box(&self) -> Box<dyn Component2D> {
+impl<T: Component + Clone + 'static> ComponentSupport for T {
+    fn clone_box(&self) -> Box<dyn Component> {
         Box::new(self.clone())
     }
 
@@ -35,7 +35,7 @@ impl<T: Component2D + Clone + 'static> Component2DSupport for T {
     }
 }
 
-impl Clone for Box<dyn Component2D> {
+impl Clone for Box<dyn Component> {
     fn clone(&self) -> Self {
         self.as_ref().clone_box()
     }
