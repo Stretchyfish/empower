@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use empower_engine::{
     assets::{AssetId, AssetKind, AssetMeta},
-    node_graph::{NodeGraph, NodeGraphKey, VariableId},
+    node_graph::{NodeGraph, NodeGraphKey, VariableDefinition, VariableId},
     value::{BaseType, ContainerKind, Value, ValueType},
 };
 
@@ -14,13 +14,16 @@ const PANEL_WIDTH: f32 = 296.0;
 const PANEL_MAX_HEIGHT: f32 = 480.0;
 const PANEL_HEADER_HEIGHT: f32 = 48.0;
 
-const REMOVE_FILL: egui::Color32 = egui::Color32::from_rgb(82, 42, 44);
-const REMOVE_STROKE: egui::Color32 = egui::Color32::from_rgb(132, 62, 66);
-const REMOVE_TEXT: egui::Color32 = egui::Color32::from_rgb(240, 190, 192);
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TypeSelection {
+    Single(BaseType),
+    List,
+}
 
 #[derive(Clone, Default, Debug)]
 pub struct VariablesMenu {
     is_open: bool,
+    pointer_started_in_menu: bool,
 }
 
 #[derive(Default)]
@@ -33,10 +36,6 @@ pub struct VariablesMenuChange {
 impl VariablesMenu {
     pub fn new() -> Self {
         Self::default()
-    }
-
-    pub fn set_open(&mut self, open: bool) {
-        self.is_open = open;
     }
 
     pub fn show(
@@ -92,6 +91,7 @@ impl VariablesMenu {
         }
 
         if !self.is_open {
+            self.pointer_started_in_menu = false;
             return change;
         }
 
@@ -102,6 +102,8 @@ impl VariablesMenu {
         let panel_height = (viewport_rect.bottom() - panel_anchor.y - TOGGLE_MARGIN)
             .clamp(180.0, PANEL_MAX_HEIGHT);
         let list_max_height = (panel_height - PANEL_HEADER_HEIGHT).max(120.0);
+        let mut any_popup_open = false;
+
         let panel_response = egui::Area::new(egui::Id::new((viewport_name, "variables_panel")))
             .order(egui::Order::Foreground)
             .fixed_pos(panel_anchor)
@@ -116,7 +118,7 @@ impl VariablesMenu {
                     .show(area_ui, |panel_ui| {
                         panel_ui.set_width(PANEL_WIDTH);
                         panel_ui.set_min_height(panel_height);
-                        self.show_panel_contents(
+                        any_popup_open = self.show_panel_contents(
                             panel_ui,
                             viewport_name,
                             node_graph,
@@ -127,7 +129,26 @@ impl VariablesMenu {
                     });
             });
 
-        if panel_response.response.contains_pointer() {
+        let pointer_over_foreground_popup = ui
+            .ctx()
+            .pointer_latest_pos()
+            .and_then(|pos| ui.ctx().layer_id_at(pos))
+            .is_some_and(|layer| layer.order >= egui::Order::Foreground);
+
+        let pointer_directly_over_menu = toggle_response.response.contains_pointer()
+            || panel_response.response.contains_pointer()
+            || pointer_over_foreground_popup
+            || any_popup_open;
+
+        let (any_pressed, any_down) =
+            ui.input(|input| (input.pointer.any_pressed(), input.pointer.any_down()));
+        if any_pressed {
+            self.pointer_started_in_menu = pointer_directly_over_menu;
+        } else if !any_down {
+            self.pointer_started_in_menu = false;
+        }
+
+        if pointer_directly_over_menu || self.pointer_started_in_menu {
             change.pointer_over_ui = true;
         }
 
@@ -142,7 +163,7 @@ impl VariablesMenu {
         asset_meta: &HashMap<AssetId, AssetMeta>,
         list_max_height: f32,
         change: &mut VariablesMenuChange,
-    ) {
+    ) -> bool {
         ui.horizontal(|header_ui| {
             header_ui.label(
                 egui::RichText::new("Local Variables")
@@ -179,162 +200,32 @@ impl VariablesMenu {
                     .size(12.0)
                     .color(theme::TEXT_MUTED),
             );
-            return;
+            return false;
         }
 
         let variable_snapshots: Vec<_> = node_graph.variables.variables().to_vec();
         let mut variable_to_remove: Option<VariableId> = None;
+        let mut any_popup_open = false;
 
         egui::ScrollArea::vertical()
             .id_salt((viewport_name, "variables_scroll"))
             .max_height(list_max_height)
             .show(ui, |scroll_ui| {
                 for variable in variable_snapshots {
-                    egui::Frame::NONE
-                        .fill(theme::PANEL_BG)
-                        .stroke(egui::Stroke::new(1.0, theme::BORDER_SUBTLE))
-                        .corner_radius(egui::CornerRadius::same(6))
-                        .inner_margin(egui::Margin::same(8))
-                        .show(scroll_ui, |row_ui| {
-                            row_ui.set_width(PANEL_WIDTH - 20.0);
-
-                            // Top row: Name + Remove button
-                            row_ui.horizontal(|top_ui| {
-                                let mut name = variable.name.clone();
-                                let remove_button_width = 24.0;
-                                let name_width = (top_ui.available_width()
-                                    - remove_button_width
-                                    - top_ui.spacing().item_spacing.x)
-                                    .max(80.0);
-                                if top_ui
-                                    .add_sized(
-                                        [name_width, 22.0],
-                                        egui::TextEdit::singleline(&mut name)
-                                            .hint_text("variable name"),
-                                    )
-                                    .changed()
-                                {
-                                    node_graph.rename_local_variable(variable.id, name);
-                                    change.modified_graph = true;
-                                }
-
-                                if top_ui
-                                    .add_sized(
-                                        [remove_button_width, 22.0],
-                                        egui::Button::new(
-                                            egui::RichText::new("x").size(12.0).color(REMOVE_TEXT),
-                                        )
-                                        .fill(REMOVE_FILL)
-                                        .stroke(egui::Stroke::new(1.0, REMOVE_STROKE)),
-                                    )
-                                    .on_hover_text("Remove variable")
-                                    .clicked()
-                                {
-                                    variable_to_remove = Some(variable.id);
-                                }
-                            });
-
-                            row_ui.add_space(4.0);
-
-                            // Bottom row: Type selector + inner list type OR inline default value editor
-                            let type_row_height = (row_ui
-                                .text_style_height(&egui::TextStyle::Button)
-                                + row_ui.spacing().button_padding.y * 2.0)
-                                .max(row_ui.spacing().interact_size.y);
-                            row_ui.allocate_ui_with_layout(
-                                egui::vec2(row_ui.available_width(), type_row_height),
-                                egui::Layout::left_to_right(egui::Align::Min),
-                                |type_ui| {
-                                    #[derive(Clone, Copy, PartialEq, Eq)]
-                                    enum TypeSelection {
-                                        Single(BaseType),
-                                        List,
-                                    }
-
-                                    let mut selection = match variable.value_type.container {
-                                        ContainerKind::Single => {
-                                            TypeSelection::Single(variable.value_type.base)
-                                        }
-                                        ContainerKind::List => TypeSelection::List,
-                                    };
-                                    let selected_label = match selection {
-                                        TypeSelection::Single(base) => base.type_name(),
-                                        TypeSelection::List => "list",
-                                    };
-
-                                    egui::ComboBox::from_id_salt((
-                                        viewport_name,
-                                        "var_type",
-                                        variable.id,
-                                    ))
-                                    .width(108.0)
-                                    .selected_text(selected_label)
-                                    .show_ui(
-                                        type_ui,
-                                        |combo_ui| {
-                                            for &base_type in BaseType::ALL {
-                                                combo_ui.selectable_value(
-                                                    &mut selection,
-                                                    TypeSelection::Single(base_type),
-                                                    base_type.type_name(),
-                                                );
-                                            }
-                                            combo_ui.selectable_value(
-                                                &mut selection,
-                                                TypeSelection::List,
-                                                "list",
-                                            );
-                                        },
-                                    );
-
-                                    let mut inner_base = variable.value_type.base;
-                                    if selection == TypeSelection::List {
-                                        egui::ComboBox::from_id_salt((
-                                            viewport_name,
-                                            "var_list_inner_type",
-                                            variable.id,
-                                        ))
-                                        .width(108.0)
-                                        .selected_text(inner_base.type_name())
-                                        .show_ui(
-                                            type_ui,
-                                            |combo_ui| {
-                                                for &base_type in BaseType::ALL {
-                                                    combo_ui.selectable_value(
-                                                        &mut inner_base,
-                                                        base_type,
-                                                        base_type.type_name(),
-                                                    );
-                                                }
-                                            },
-                                        );
-                                    } else if let Some(new_default) = show_default_value_editor(
-                                        type_ui,
-                                        viewport_name,
-                                        variable.id,
-                                        type_row_height,
-                                        &variable.default_value,
-                                        asset_meta,
-                                    ) && node_graph
-                                        .set_local_variable_default_value(variable.id, new_default)
-                                        .is_ok()
-                                    {
-                                        change.modified_graph = true;
-                                    }
-
-                                    let updated_type = match selection {
-                                        TypeSelection::Single(base) => ValueType::single(base),
-                                        TypeSelection::List => ValueType::list(inner_base),
-                                    };
-                                    if updated_type != variable.value_type {
-                                        let stale_ports = node_graph
-                                            .set_local_variable_type(variable.id, updated_type);
-                                        change.stale_port_keys.extend(stale_ports);
-                                        change.modified_graph = true;
-                                    }
-                                },
-                            );
-                        });
+                    scroll_ui.push_id(variable.id, |row_scope_ui| {
+                        let (remove_requested, popup_open) = show_variable_row(
+                            row_scope_ui,
+                            viewport_name,
+                            &variable,
+                            node_graph,
+                            asset_meta,
+                            change,
+                        );
+                        if remove_requested {
+                            variable_to_remove = Some(variable.id);
+                        }
+                        any_popup_open |= popup_open;
+                    });
                     scroll_ui.add_space(6.0);
                 }
             });
@@ -344,7 +235,159 @@ impl VariablesMenu {
             change.stale_port_keys.extend(stale_ports);
             change.modified_graph = true;
         }
+
+        any_popup_open
     }
+}
+
+fn show_variable_row(
+    ui: &mut egui::Ui,
+    viewport_name: &str,
+    variable: &VariableDefinition,
+    node_graph: &mut NodeGraph,
+    asset_meta: &HashMap<AssetId, AssetMeta>,
+    change: &mut VariablesMenuChange,
+) -> (bool, bool) {
+    let mut remove_requested = false;
+    let mut any_popup_open = false;
+
+    egui::Frame::NONE
+        .fill(theme::PANEL_BG)
+        .stroke(egui::Stroke::new(1.0, theme::BORDER_SUBTLE))
+        .corner_radius(egui::CornerRadius::same(6))
+        .inner_margin(egui::Margin::same(8))
+        .show(ui, |row_ui| {
+            row_ui.set_width(PANEL_WIDTH - 20.0);
+
+            // Top row: Name + Remove button
+            row_ui.horizontal(|top_ui| {
+                let mut name = variable.name.clone();
+                let remove_button_width = 24.0;
+                let name_width = (top_ui.available_width()
+                    - remove_button_width
+                    - top_ui.spacing().item_spacing.x)
+                    .max(80.0);
+                if top_ui
+                    .add_sized(
+                        [name_width, 22.0],
+                        egui::TextEdit::singleline(&mut name).hint_text("variable name"),
+                    )
+                    .changed()
+                {
+                    node_graph.rename_local_variable(variable.id, name);
+                    change.modified_graph = true;
+                }
+
+                if top_ui
+                    .add_sized(
+                        [remove_button_width, 22.0],
+                        egui::Button::new(
+                            egui::RichText::new("x")
+                                .size(12.0)
+                                .color(theme::DANGER_TEXT),
+                        )
+                        .fill(theme::DANGER_FILL)
+                        .stroke(egui::Stroke::new(1.0, theme::DANGER_STROKE)),
+                    )
+                    .on_hover_text("Remove variable")
+                    .clicked()
+                {
+                    remove_requested = true;
+                }
+            });
+
+            row_ui.add_space(4.0);
+
+            // Bottom row: Type selector + inner list type OR inline default value editor
+            let type_row_height = (row_ui.text_style_height(&egui::TextStyle::Button)
+                + row_ui.spacing().button_padding.y * 2.0)
+                .max(row_ui.spacing().interact_size.y);
+            row_ui.allocate_ui_with_layout(
+                egui::vec2(row_ui.available_width(), type_row_height),
+                egui::Layout::left_to_right(egui::Align::Min),
+                |type_ui| {
+                    let mut selection = match variable.value_type.container {
+                        ContainerKind::Single => TypeSelection::Single(variable.value_type.base),
+                        ContainerKind::List => TypeSelection::List,
+                    };
+                    let selected_label = match selection {
+                        TypeSelection::Single(base) => base.type_name(),
+                        TypeSelection::List => "list",
+                    };
+
+                    let type_combo =
+                        egui::ComboBox::from_id_salt((viewport_name, "var_type", variable.id))
+                            .width(108.0)
+                            .selected_text(selected_label)
+                            .show_ui(type_ui, |combo_ui| {
+                                for &base_type in BaseType::ALL {
+                                    combo_ui.selectable_value(
+                                        &mut selection,
+                                        TypeSelection::Single(base_type),
+                                        base_type.type_name(),
+                                    );
+                                }
+                                combo_ui.selectable_value(
+                                    &mut selection,
+                                    TypeSelection::List,
+                                    "list",
+                                );
+                            });
+                    any_popup_open |= type_combo.inner.is_some();
+
+                    let mut inner_base = variable.value_type.base;
+                    if selection == TypeSelection::List {
+                        let inner_combo = egui::ComboBox::from_id_salt((
+                            viewport_name,
+                            "var_list_inner_type",
+                            variable.id,
+                        ))
+                        .width(108.0)
+                        .selected_text(inner_base.type_name())
+                        .show_ui(type_ui, |combo_ui| {
+                            for &base_type in BaseType::ALL {
+                                combo_ui.selectable_value(
+                                    &mut inner_base,
+                                    base_type,
+                                    base_type.type_name(),
+                                );
+                            }
+                        });
+                        any_popup_open |= inner_combo.inner.is_some();
+                    } else {
+                        let (new_default, editor_popup_open) = show_default_value_editor(
+                            type_ui,
+                            viewport_name,
+                            variable.id,
+                            type_row_height,
+                            &variable.default_value,
+                            asset_meta,
+                        );
+                        any_popup_open |= editor_popup_open;
+                        if let Some(new_default) = new_default
+                            && node_graph
+                                .set_local_variable_default_value(variable.id, new_default)
+                                .is_ok()
+                        {
+                            change.modified_graph = true;
+                        }
+                    }
+
+                    let updated_type = match selection {
+                        TypeSelection::Single(base) => ValueType::single(base),
+                        TypeSelection::List => ValueType::list(inner_base),
+                    };
+                    if updated_type != variable.value_type {
+                        let stale_ports =
+                            node_graph.set_local_variable_type(variable.id, updated_type);
+                        change.stale_port_keys.extend(stale_ports);
+                        change.modified_graph = true;
+                    }
+                },
+            );
+        });
+
+    (remove_requested, any_popup_open)
 }
 
 fn show_default_value_editor(
@@ -354,7 +397,7 @@ fn show_default_value_editor(
     row_height: f32,
     current_value: &Value,
     asset_meta: &HashMap<AssetId, AssetMeta>,
-) -> Option<Value> {
+) -> (Option<Value>, bool) {
     match current_value {
         Value::Integer(value) => {
             let mut edited = *value;
@@ -367,7 +410,7 @@ fn show_default_value_editor(
                 .on_hover_text("Default value")
                 .changed()
             {
-                return Some(Value::Integer(edited));
+                return (Some(Value::Integer(edited)), false);
             }
         }
         Value::Float(value) => {
@@ -381,7 +424,7 @@ fn show_default_value_editor(
                 .on_hover_text("Default value")
                 .changed()
             {
-                return Some(Value::Float(edited));
+                return (Some(Value::Float(edited)), false);
             }
         }
         Value::Bool(value) => {
@@ -394,7 +437,7 @@ fn show_default_value_editor(
                 .on_hover_text("Default value")
                 .changed()
             {
-                return Some(Value::Bool(edited));
+                return (Some(Value::Bool(edited)), false);
             }
         }
         Value::Text(value) => {
@@ -408,7 +451,7 @@ fn show_default_value_editor(
                 .on_hover_text("Default value")
                 .changed()
             {
-                return Some(Value::Text(edited));
+                return (Some(Value::Text(edited)), false);
             }
         }
         Value::Point2d(x, y) => {
@@ -430,35 +473,40 @@ fn show_default_value_editor(
                 .on_hover_text("Default Y")
                 .changed();
             if changed_x || changed_y {
-                return Some(Value::Point2d(edited_x, edited_y));
+                return (Some(Value::Point2d(edited_x, edited_y)), false);
             }
         }
         Value::Image(asset_id) => {
             let mut edited = *asset_id;
-            let selected_name = edited
-                .and_then(|id| asset_meta.get(&id))
-                .filter(|meta| meta.kind == AssetKind::Image)
-                .map(|meta| meta.name.as_str())
-                .unwrap_or("None");
+            let selected_name = match edited {
+                Some(id) => match asset_meta.get(&id) {
+                    Some(meta) if meta.kind == AssetKind::Image => meta.name.as_str(),
+                    _ => "unknown",
+                },
+                None => "None",
+            };
             let previous = edited;
-            egui::ComboBox::from_id_salt((viewport_name, "var_default_image", variable_id))
-                .width(ui.available_width().max(80.0))
-                .truncate()
-                .selected_text(selected_name)
-                .show_ui(ui, |combo_ui| {
-                    combo_ui.selectable_value(&mut edited, None, "None");
-                    let options: BTreeMap<AssetId, &AssetMeta> = asset_meta
-                        .iter()
-                        .filter(|(_, meta)| meta.kind == AssetKind::Image)
-                        .map(|(id, meta)| (*id, meta))
-                        .collect();
-                    for (id, meta) in options {
-                        combo_ui.selectable_value(&mut edited, Some(id), &meta.name);
-                    }
-                });
+            let combo =
+                egui::ComboBox::from_id_salt((viewport_name, "var_default_image", variable_id))
+                    .width(ui.available_width().max(80.0))
+                    .truncate()
+                    .selected_text(selected_name)
+                    .show_ui(ui, |combo_ui| {
+                        combo_ui.selectable_value(&mut edited, None, "None");
+                        let options: BTreeMap<AssetId, &AssetMeta> = asset_meta
+                            .iter()
+                            .filter(|(_, meta)| meta.kind == AssetKind::Image)
+                            .map(|(id, meta)| (*id, meta))
+                            .collect();
+                        for (id, meta) in options {
+                            combo_ui.selectable_value(&mut edited, Some(id), &meta.name);
+                        }
+                    });
+            let popup_open = combo.inner.is_some();
             if edited != previous {
-                return Some(Value::Image(edited));
+                return (Some(Value::Image(edited)), popup_open);
             }
+            return (None, popup_open);
         }
         Value::MathFunction(_) => {
             ui.label(
@@ -471,7 +519,7 @@ fn show_default_value_editor(
         Value::List(_) => {}
     }
 
-    None
+    (None, false)
 }
 
 #[cfg(test)]
@@ -482,7 +530,7 @@ mod tests {
     #[test]
     fn toggle_button_stays_single_line_when_count_grows_from_zero_to_one() {
         let mut menu = VariablesMenu::new();
-        menu.set_open(true);
+        menu.is_open = true;
         let mut graph = NodeGraph::new("test");
         let asset_meta = HashMap::new();
 
@@ -519,7 +567,7 @@ mod tests {
     #[test]
     fn list_type_combo_boxes_align_vertically() {
         let mut menu = VariablesMenu::new();
-        menu.set_open(true);
+        menu.is_open = true;
         let mut graph = NodeGraph::new("test");
         graph.add_local_variable("items", ValueType::list(BaseType::Integer), None);
         let asset_meta = HashMap::new();
@@ -547,5 +595,33 @@ mod tests {
             "list and inner type dropdowns should align vertically: list={list_rect:?}, inner={inner_rect:?}"
         );
         assert_eq!(list_rect.bottom(), inner_rect.bottom());
+    }
+
+    #[test]
+    fn menu_toggles_adds_and_removes_variables() {
+        let mut menu = VariablesMenu::new();
+        let mut graph = NodeGraph::new("test");
+        let asset_meta = HashMap::new();
+
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(640.0, 480.0))
+            .build_ui(move |ui| {
+                let viewport_rect = ui.max_rect();
+                menu.show(ui, viewport_rect, "test_viewport", &mut graph, &asset_meta);
+            });
+
+        harness.step();
+        harness.get_by_label("{x}").click();
+        harness.step();
+        harness.step();
+        harness.get_by_label("+ Add").click();
+        harness.step();
+        harness.step();
+        assert!(harness.query_by_label("{x} 1").is_some());
+
+        harness.get_by_label("x").click();
+        harness.step();
+        harness.step();
+        assert!(harness.query_by_label("{x}").is_some());
     }
 }

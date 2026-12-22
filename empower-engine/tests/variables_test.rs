@@ -475,6 +475,7 @@ fn variable_type_change_and_removal_sync_nodes_and_connections() {
     // Change variable type to Bool: get(bool) and set(bool) stay compatible and keep their wire.
     graph.set_local_variable_type(var_id, ValueType::single(BaseType::Bool));
     let get_after_bool = graph.get_node_handle(get_handle.node_key);
+    let set_after_bool = graph.get_node_handle(set_handle.node_key);
     assert_eq!(
         graph
             .ports
@@ -482,6 +483,11 @@ fn variable_type_change_and_removal_sync_nodes_and_connections() {
             .unwrap()
             .single_compatible_type(),
         Some(ValueType::single(BaseType::Bool))
+    );
+    assert_eq!(
+        graph.connections_in.get(&set_after_bool.input_port_keys[1]),
+        Some(&get_after_bool.output_port_keys[0]),
+        "get(x) -> set(x) wire should remain connected when x's type changes"
     );
 
     // Connect get(bool) -> branch(bool)
@@ -569,4 +575,189 @@ fn legacy_graph_json_without_variables_deserializes_cleanly() {
     let restored = NodeGraph::from_json(&json_value.to_string())
         .expect("legacy graph without variables field should deserialize");
     assert!(restored.variables.is_empty());
+}
+
+#[test]
+fn diamond_pure_dependency_reevaluates_cleanly_after_variable_mutation() {
+    let mut project = Project::new();
+    {
+        let graph = project
+            .assets
+            .get_node_graph_mut(&project.entry_graph)
+            .unwrap();
+        let x_id = graph.add_local_variable(
+            "x",
+            ValueType::single(BaseType::Integer),
+            Some(Value::Integer(3)),
+        );
+
+        let start = graph.get_node_handle(graph.start_node_key);
+        let get_x = graph.add_node(
+            GetVariableNode::local(x_id, ValueType::single(BaseType::Integer)),
+            None,
+        );
+        let left = graph.add_node(FormulaNode::from_expression("a + 1"), None);
+        let right = graph.add_node(FormulaNode::from_expression("a * 10"), None);
+        let combine = graph.add_node(FormulaNode::from_expression("a + b"), None);
+        let print_before = graph.add_node(PrintNode, None);
+        let set_x = graph.add_node(
+            SetVariableNode::local(x_id, ValueType::single(BaseType::Integer)),
+            None,
+        );
+        graph
+            .set_port_value(set_x.input_port_keys[1], Value::Integer(5))
+            .unwrap();
+        let print_after = graph.add_node(PrintNode, None);
+
+        graph
+            .add_connection(&get_x.output_port_keys[0], &left.input_port_keys[0])
+            .unwrap();
+        graph
+            .add_connection(&get_x.output_port_keys[0], &right.input_port_keys[0])
+            .unwrap();
+        graph
+            .add_connection(&left.output_port_keys[0], &combine.input_port_keys[0])
+            .unwrap();
+        graph
+            .add_connection(&right.output_port_keys[0], &combine.input_port_keys[1])
+            .unwrap();
+        graph
+            .add_connection(
+                &combine.output_port_keys[0],
+                &print_before.input_port_keys[1],
+            )
+            .unwrap();
+        graph
+            .add_connection(
+                &combine.output_port_keys[0],
+                &print_after.input_port_keys[1],
+            )
+            .unwrap();
+
+        graph
+            .add_connection(&start.output_port_keys[0], &print_before.input_port_keys[0])
+            .unwrap();
+        graph
+            .add_connection(&print_before.output_port_keys[0], &set_x.input_port_keys[0])
+            .unwrap();
+        graph
+            .add_connection(&set_x.output_port_keys[0], &print_after.input_port_keys[0])
+            .unwrap();
+    }
+
+    // x=3: (3+1) + (3*10) = 34.0; x=5: (5+1) + (5*10) = 56.0
+    assert_eq!(execute_project(&mut project), vec!["34.0", "56.0"]);
+}
+
+#[test]
+fn create_node_copy_and_variable_switching_preserve_valid_wires() {
+    let mut graph = NodeGraph::new("copy_switch");
+    let a_id = graph.add_local_variable("a", ValueType::single(BaseType::Integer), None);
+    let b_id = graph.add_local_variable("b", ValueType::single(BaseType::Integer), None);
+    let c_id = graph.add_local_variable("c", ValueType::single(BaseType::Text), None);
+
+    let get_handle = graph.add_node(
+        GetVariableNode::local(a_id, ValueType::single(BaseType::Integer)),
+        None,
+    );
+    let copied_get_key = graph.create_node_copy(&get_handle.node_key);
+    let copied_get = graph.get_node_handle(copied_get_key);
+
+    let set_handle = graph.add_node(
+        SetVariableNode::local(a_id, ValueType::single(BaseType::Integer)),
+        None,
+    );
+    graph
+        .add_connection(
+            &copied_get.output_port_keys[0],
+            &set_handle.input_port_keys[1],
+        )
+        .unwrap();
+
+    // Switch copied Get from `a` (int) to `b` (int): wire remains connected.
+    graph
+        .nodes
+        .get_mut(&copied_get_key)
+        .unwrap()
+        .kind
+        .as_any_mut()
+        .downcast_mut::<GetVariableNode>()
+        .unwrap()
+        .variable = Some(VariableReference::local(b_id));
+    graph.sync_variable_node(copied_get_key);
+    assert!(
+        graph
+            .connections_in
+            .contains_key(&set_handle.input_port_keys[1])
+    );
+
+    // Switch copied Get from `b` (int) to `c` (text): incompatible wire disconnects.
+    graph
+        .nodes
+        .get_mut(&copied_get_key)
+        .unwrap()
+        .kind
+        .as_any_mut()
+        .downcast_mut::<GetVariableNode>()
+        .unwrap()
+        .variable = Some(VariableReference::local(c_id));
+    graph.sync_variable_node(copied_get_key);
+    assert!(
+        !graph
+            .connections_in
+            .contains_key(&set_handle.input_port_keys[1])
+    );
+}
+
+#[test]
+fn get_variable_and_out_of_sync_compile_errors() {
+    // 1. GetVariableNode referencing missing local variable.
+    let mut project_missing_get = Project::new();
+    {
+        let graph = project_missing_get
+            .assets
+            .get_node_graph_mut(&project_missing_get.entry_graph)
+            .unwrap();
+        let start = graph.get_node_handle(graph.start_node_key);
+        let get_missing = graph.add_node(
+            GetVariableNode::local(777, ValueType::single(BaseType::Integer)),
+            None,
+        );
+        let print = graph.add_node(PrintNode, None);
+        graph
+            .add_connection(&start.output_port_keys[0], &print.input_port_keys[0])
+            .unwrap();
+        graph
+            .add_connection(&get_missing.output_port_keys[0], &print.input_port_keys[1])
+            .unwrap();
+    }
+    let err = compile(&mut project_missing_get, &CompileSettings::new())
+        .err()
+        .expect("missing local variable in GetVariableNode should fail");
+    assert!(
+        err.contains("missing local variable"),
+        "unexpected error: {err}"
+    );
+
+    // 2. Out-of-sync cached_value_type on SetVariableNode.
+    let mut project_out_of_sync = Project::new();
+    {
+        let graph = project_out_of_sync
+            .assets
+            .get_node_graph_mut(&project_out_of_sync.entry_graph)
+            .unwrap();
+        let var_id = graph.add_local_variable("x", ValueType::single(BaseType::Bool), None);
+        let start = graph.get_node_handle(graph.start_node_key);
+        let stale_set = graph.add_node(
+            SetVariableNode::local(var_id, ValueType::single(BaseType::Integer)),
+            None,
+        );
+        graph
+            .add_connection(&start.output_port_keys[0], &stale_set.input_port_keys[0])
+            .unwrap();
+    }
+    let err = compile(&mut project_out_of_sync, &CompileSettings::new())
+        .err()
+        .expect("out-of-sync SetVariableNode should fail");
+    assert!(err.contains("out of sync"), "unexpected error: {err}");
 }

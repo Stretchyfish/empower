@@ -963,6 +963,12 @@ mod tests {
         let float_matches = filter_and_order_entries("float");
         assert_eq!(float_matches.first().map(|e| e.name), Some("Number"));
 
+        let var_matches: Vec<_> = filter_and_order_entries("var")
+            .iter()
+            .map(|e| e.name)
+            .collect();
+        assert_eq!(var_matches, vec!["Get Variable", "Set Variable"]);
+
         let values_matches: Vec<_> = filter_and_order_entries("values")
             .iter()
             .map(|e| e.name)

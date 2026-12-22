@@ -70,6 +70,9 @@ pub struct GraphViewport {
 
     #[serde(skip)]
     variables_menu: VariablesMenu,
+
+    #[serde(skip)]
+    variables_menu_captured_pointer: bool,
 }
 
 impl GraphViewport {
@@ -93,11 +96,25 @@ impl GraphViewport {
             node_picker: NodePicker::new(),
             selected_nodes_quick_menu: SelectedNodesQuickMenu::new(),
             variables_menu: VariablesMenu::new(),
+            variables_menu_captured_pointer: false,
         }
     }
+}
 
-    pub fn set_variables_menu_open(&mut self, open: bool) {
-        self.variables_menu.set_open(open);
+fn clear_cached_ports(
+    port_keys: &[NodeGraphKey],
+    cached_port_positions: &mut HashMap<NodeGraphKey, egui::Pos2>,
+    cached_editable_port_values: &mut HashMap<NodeGraphKey, EditablePortValue>,
+    selected_port: &mut Option<NodeGraphKey>,
+) {
+    for port_key in port_keys {
+        cached_port_positions.remove(port_key);
+        cached_editable_port_values.remove(port_key);
+    }
+    if let Some(current_selected_port) = *selected_port
+        && port_keys.contains(&current_selected_port)
+    {
+        *selected_port = None;
     }
 }
 
@@ -191,7 +208,7 @@ pub fn show(
         &developer_mode,
     );
 
-    if ui.ui_contains_pointer() {
+    if ui.ui_contains_pointer() && !graph_viewport.variables_menu_captured_pointer {
         graph_viewport.process_effect_of_global_actions(
             user_inputs,
             studio_context,
@@ -235,10 +252,9 @@ impl GraphViewport {
         let variables_change =
             self.variables_menu
                 .show(ui, viewport_rect, viewport_name, node_graph, asset_meta);
+        self.variables_menu_captured_pointer = variables_change.pointer_over_ui;
         if variables_change.modified_graph {
-            graph_viewport_actions.push_back(GraphViewportAction::VariablesModified {
-                stale_port_keys: variables_change.stale_port_keys,
-            });
+            graph_viewport_actions.push_back(GraphViewportAction::VariablesModified);
         }
         if variables_change.pointer_over_ui {
             drag_pan_button = egui::DragPanButtons::empty();
@@ -246,6 +262,16 @@ impl GraphViewport {
 
         let cached_port_positions = &mut cache.session.cached_port_positions;
         let cached_editable_port_values = &mut cache.session.cached_editable_port_value;
+        // Evict stale port caches immediately before rendering the Scene in the same frame so
+        // removing or retyping a variable cannot leave `selected_port` or cached editors dangling.
+        if !variables_change.stale_port_keys.is_empty() {
+            clear_cached_ports(
+                &variables_change.stale_port_keys,
+                cached_port_positions,
+                cached_editable_port_values,
+                &mut self.selected_port,
+            );
+        }
 
         let mut scene_rect = self.scene_rect; // This is needed to avoid borrow issues
         egui::Scene::new()
@@ -651,17 +677,19 @@ impl GraphViewport {
             .unwrap();
 
         let stale_variable_ports = graph.sync_variable_node(node_key);
-        for port_key in stale_variable_ports {
-            cache.session.cached_port_positions.remove(&port_key);
-            cache.session.cached_editable_port_value.remove(&port_key);
-        }
+        if !stale_variable_ports.is_empty() {
+            clear_cached_ports(
+                &stale_variable_ports,
+                &mut cache.session.cached_port_positions,
+                &mut cache.session.cached_editable_port_value,
+                &mut self.selected_port,
+            );
+        } else {
+            let node = graph.nodes.get(&node_key).unwrap();
+            let expected_inputs = node.kind.input_port_definitions();
+            let expected_outputs = node.kind.output_port_definitions();
 
-        let node = graph.nodes.get(&node_key).unwrap();
-        let expected_inputs = node.kind.input_port_definitions();
-        let expected_outputs = node.kind.output_port_definitions();
-
-        let inputs_match =
-            node.input_port_keys.len() == expected_inputs.len()
+            let inputs_match = node.input_port_keys.len() == expected_inputs.len()
                 && node.input_port_keys.iter().zip(&expected_inputs).all(
                     |(port_key, definition)| {
                         graph
@@ -671,8 +699,7 @@ impl GraphViewport {
                             .matches_definition(definition)
                     },
                 );
-        let outputs_match =
-            node.output_port_keys.len() == expected_outputs.len()
+            let outputs_match = node.output_port_keys.len() == expected_outputs.len()
                 && node.output_port_keys.iter().zip(&expected_outputs).all(
                     |(port_key, definition)| {
                         graph
@@ -683,14 +710,16 @@ impl GraphViewport {
                     },
                 );
 
-        if !inputs_match || !outputs_match {
-            let mut old_port_keys = node.input_port_keys.clone();
-            old_port_keys.extend(node.output_port_keys.iter().copied());
-            graph.refresh_node(&node_key);
-
-            for port_key in old_port_keys {
-                cache.session.cached_port_positions.remove(&port_key);
-                cache.session.cached_editable_port_value.remove(&port_key);
+            if !inputs_match || !outputs_match {
+                let mut old_port_keys = node.input_port_keys.clone();
+                old_port_keys.extend(node.output_port_keys.iter().copied());
+                graph.refresh_node(&node_key);
+                clear_cached_ports(
+                    &old_port_keys,
+                    &mut cache.session.cached_port_positions,
+                    &mut cache.session.cached_editable_port_value,
+                    &mut self.selected_port,
+                );
             }
         }
 
@@ -881,18 +910,12 @@ impl GraphViewport {
                 GraphViewportAction::NodeSettingsChanged { node_key } => {
                     self.apply_node_settings_change(studio_context, node_key);
                 }
-                GraphViewportAction::VariablesModified { stale_port_keys } => {
-                    let (project, cache) = studio_context.get_project_mut_and_cache_mut();
-                    for port_key in &stale_port_keys {
-                        cache.session.cached_port_positions.remove(port_key);
-                        cache.session.cached_editable_port_value.remove(port_key);
-                    }
-                    if let Some(selected_port) = self.selected_port
-                        && stale_port_keys.contains(&selected_port)
-                    {
-                        self.selected_port = None;
-                    }
-                    project.assets.modified_assets.insert(self.graph_asset_id);
+                GraphViewportAction::VariablesModified => {
+                    studio_context
+                        .get_project_mut()
+                        .assets
+                        .modified_assets
+                        .insert(self.graph_asset_id);
                 }
                 GraphViewportAction::RequestNewGraphViewportOrFocus { graph_id } => {
                     studio_context.request_add_or_focus_graph_viewport(graph_id);
@@ -1004,9 +1027,7 @@ pub enum GraphViewportAction {
     NodeSettingsChanged {
         node_key: NodeGraphKey,
     },
-    VariablesModified {
-        stale_port_keys: Vec<NodeGraphKey>,
-    },
+    VariablesModified,
     PortEditWasChanged {
         port_key: NodeGraphKey,
     },

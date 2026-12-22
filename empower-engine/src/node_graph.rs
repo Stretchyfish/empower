@@ -220,6 +220,14 @@ impl NodeGraph {
     }
 
     pub fn refresh_node(&mut self, node_key: &NodeGraphKey) {
+        self.refresh_node_internal(node_key, true);
+    }
+
+    fn refresh_node_internal(
+        &mut self,
+        node_key: &NodeGraphKey,
+        disconnect_incompatible: bool,
+    ) -> Vec<NodeGraphKey> {
         let (
             existing_input_keys,
             existing_output_keys,
@@ -235,10 +243,18 @@ impl NodeGraph {
             )
         };
 
-        let (final_input_keys, removed_input_keys) =
-            self.reconcile_ports(*node_key, &existing_input_keys, new_input_definitions);
-        let (final_output_keys, removed_output_keys) =
-            self.reconcile_ports(*node_key, &existing_output_keys, new_output_definitions);
+        let (final_input_keys, removed_input_keys, retyped_input_keys) = self.reconcile_ports(
+            *node_key,
+            &existing_input_keys,
+            new_input_definitions,
+            disconnect_incompatible,
+        );
+        let (final_output_keys, removed_output_keys, retyped_output_keys) = self.reconcile_ports(
+            *node_key,
+            &existing_output_keys,
+            new_output_definitions,
+            disconnect_incompatible,
+        );
 
         let node = self.nodes.get_mut(node_key).unwrap();
         node.input_port_keys = final_input_keys;
@@ -257,6 +273,10 @@ impl NodeGraph {
                 }
             }
         }
+
+        let mut retyped_port_keys = retyped_input_keys;
+        retyped_port_keys.extend(retyped_output_keys);
+        retyped_port_keys
     }
 
     fn reconcile_ports(
@@ -264,7 +284,8 @@ impl NodeGraph {
         node_key: NodeGraphKey,
         existing_keys: &[NodeGraphKey],
         new_definitions: Vec<PortDefinition>,
-    ) -> (Vec<NodeGraphKey>, Vec<NodeGraphKey>) {
+        disconnect_incompatible: bool,
+    ) -> (Vec<NodeGraphKey>, Vec<NodeGraphKey>, Vec<NodeGraphKey>) {
         struct IndexedPort {
             slot_index: usize,
             port_key: NodeGraphKey,
@@ -285,6 +306,7 @@ impl NodeGraph {
 
         let mut resolved: Vec<Option<NodeGraphKey>> = vec![None; new_definitions.len()];
         let mut remaining_after_exact_slot: Vec<(usize, PortDefinition)> = Vec::new();
+        let mut retyped_keys: Vec<NodeGraphKey> = Vec::new();
 
         // Pass 1: Match ports that kept both their slot index and name so duplicate names
         // do not steal connections from unchanged slots.
@@ -298,12 +320,15 @@ impl NodeGraph {
 
             if let Some(index) = matched_index {
                 let existing = unmatched.remove(index);
-                self.update_reconciled_port(
+                if self.update_reconciled_port(
                     node_key,
                     existing.port_key,
                     &existing.port,
                     definition,
-                );
+                    disconnect_incompatible,
+                ) {
+                    retyped_keys.push(existing.port_key);
+                }
                 resolved[slot_index] = Some(existing.port_key);
             } else {
                 remaining_after_exact_slot.push((slot_index, definition));
@@ -321,12 +346,15 @@ impl NodeGraph {
 
             if let Some(index) = matched_index {
                 let existing = unmatched.remove(index);
-                self.update_reconciled_port(
+                if self.update_reconciled_port(
                     node_key,
                     existing.port_key,
                     &existing.port,
                     definition,
-                );
+                    disconnect_incompatible,
+                ) {
+                    retyped_keys.push(existing.port_key);
+                }
                 resolved[slot_index] = Some(existing.port_key);
             } else {
                 unmatched_definitions.push((slot_index, definition));
@@ -344,7 +372,15 @@ impl NodeGraph {
         {
             let existing = unmatched.remove(0);
             let (slot_index, definition) = unmatched_definitions.remove(0);
-            self.update_reconciled_port(node_key, existing.port_key, &existing.port, definition);
+            if self.update_reconciled_port(
+                node_key,
+                existing.port_key,
+                &existing.port,
+                definition,
+                disconnect_incompatible,
+            ) {
+                retyped_keys.push(existing.port_key);
+            }
             resolved[slot_index] = Some(existing.port_key);
         }
 
@@ -360,7 +396,7 @@ impl NodeGraph {
             .into_iter()
             .map(|existing| existing.port_key)
             .collect();
-        (final_keys, removed_keys)
+        (final_keys, removed_keys, retyped_keys)
     }
 
     fn update_reconciled_port(
@@ -369,19 +405,26 @@ impl NodeGraph {
         port_key: NodeGraphKey,
         existing_port: &Port,
         definition: PortDefinition,
-    ) {
+        disconnect_incompatible: bool,
+    ) -> bool {
         if existing_port.compatible_types != definition.compatible_types {
             let replacement = Port::new(port_key, node_key, definition);
             self.ports.insert(port_key, replacement);
-            self.disconnect_incompatible_connections(port_key);
-        } else if let Some(port) = self.ports.get_mut(&port_key) {
-            port.name = definition.name;
-            if existing_port.direction == PortDirection::Output
-                && definition.default_value.is_some()
-                && existing_port.value != definition.default_value
-            {
-                port.value = definition.default_value;
+            if disconnect_incompatible {
+                self.disconnect_incompatible_connections(port_key);
             }
+            true
+        } else {
+            if let Some(port) = self.ports.get_mut(&port_key) {
+                port.name = definition.name;
+                if existing_port.direction == PortDirection::Output
+                    && definition.default_value.is_some()
+                    && existing_port.value != definition.default_value
+                {
+                    port.value = definition.default_value;
+                }
+            }
+            false
         }
     }
 
@@ -647,51 +690,62 @@ impl NodeGraph {
     }
 
     pub fn sync_variable_node(&mut self, node_key: NodeGraphKey) -> Vec<NodeGraphKey> {
-        let Some(node) = self.nodes.get_mut(&node_key) else {
-            return Vec::new();
-        };
+        let (stale_ports, retyped_ports) = self.sync_variable_node_internal(node_key, true);
+        let _ = retyped_ports;
+        stale_ports
+    }
 
-        let mut updated_variable_node = false;
-        if let Some(get_node) = node.kind.as_any_mut().downcast_mut::<GetVariableNode>() {
-            updated_variable_node = true;
-            match get_node.variable {
-                Some(VariableReference {
-                    scope: VariableScope::Local,
-                    variable_id,
-                }) => {
-                    if let Some(definition) = self.variables.get(variable_id) {
-                        get_node.cached_value_type = Some(definition.value_type);
-                    } else {
-                        get_node.variable = None;
-                        get_node.cached_value_type = None;
-                    }
-                }
-                None => {
-                    get_node.cached_value_type = None;
-                }
-            }
-        } else if let Some(set_node) = node.kind.as_any_mut().downcast_mut::<SetVariableNode>() {
-            updated_variable_node = true;
-            match set_node.variable {
-                Some(VariableReference {
-                    scope: VariableScope::Local,
-                    variable_id,
-                }) => {
-                    if let Some(definition) = self.variables.get(variable_id) {
-                        set_node.cached_value_type = Some(definition.value_type);
-                    } else {
-                        set_node.variable = None;
-                        set_node.cached_value_type = None;
-                    }
-                }
-                None => {
-                    set_node.cached_value_type = None;
-                }
-            }
+    pub fn sync_variable_nodes(&mut self) -> Vec<NodeGraphKey> {
+        let node_keys: Vec<NodeGraphKey> = self.nodes.keys().copied().collect();
+        let mut stale_port_keys = Vec::new();
+        let mut retyped_port_keys = Vec::new();
+
+        // Update all variable nodes' port types before validating connections so wires between
+        // two nodes referencing the same retyped variable stay connected.
+        for node_key in node_keys {
+            let (stale, retyped) = self.sync_variable_node_internal(node_key, false);
+            stale_port_keys.extend(stale);
+            retyped_port_keys.extend(retyped);
         }
 
-        if !updated_variable_node {
-            return Vec::new();
+        for port_key in retyped_port_keys {
+            self.disconnect_incompatible_connections(port_key);
+        }
+
+        stale_port_keys
+    }
+
+    fn sync_variable_node_internal(
+        &mut self,
+        node_key: NodeGraphKey,
+        disconnect_incompatible: bool,
+    ) -> (Vec<NodeGraphKey>, Vec<NodeGraphKey>) {
+        let Some(node) = self.nodes.get_mut(&node_key) else {
+            return (Vec::new(), Vec::new());
+        };
+
+        let is_variable_node = if let Some(get_node) =
+            node.kind.as_any_mut().downcast_mut::<GetVariableNode>()
+        {
+            sync_variable_reference(
+                &mut get_node.variable,
+                &mut get_node.cached_value_type,
+                &self.variables,
+            );
+            true
+        } else if let Some(set_node) = node.kind.as_any_mut().downcast_mut::<SetVariableNode>() {
+            sync_variable_reference(
+                &mut set_node.variable,
+                &mut set_node.cached_value_type,
+                &self.variables,
+            );
+            true
+        } else {
+            false
+        };
+
+        if !is_variable_node {
+            return (Vec::new(), Vec::new());
         }
 
         let (expected_inputs, expected_outputs, current_inputs, current_outputs) = {
@@ -724,21 +778,35 @@ impl NodeGraph {
                 });
 
         if inputs_match && outputs_match {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         }
 
         let mut old_port_keys = current_inputs;
         old_port_keys.extend(current_outputs);
-        self.refresh_node(&node_key);
-        old_port_keys
+        let retyped_ports = self.refresh_node_internal(&node_key, disconnect_incompatible);
+        (old_port_keys, retyped_ports)
     }
+}
 
-    pub fn sync_variable_nodes(&mut self) -> Vec<NodeGraphKey> {
-        let node_keys: Vec<NodeGraphKey> = self.nodes.keys().copied().collect();
-        let mut stale_port_keys = Vec::new();
-        for node_key in node_keys {
-            stale_port_keys.extend(self.sync_variable_node(node_key));
+fn sync_variable_reference(
+    variable: &mut Option<VariableReference>,
+    cached_value_type: &mut Option<ValueType>,
+    variables: &VariableTable,
+) {
+    match *variable {
+        Some(VariableReference {
+            scope: VariableScope::Local,
+            variable_id,
+        }) => {
+            if let Some(definition) = variables.get(variable_id) {
+                *cached_value_type = Some(definition.value_type);
+            } else {
+                *variable = None;
+                *cached_value_type = None;
+            }
         }
-        stale_port_keys
+        None => {
+            *cached_value_type = None;
+        }
     }
 }

@@ -11,8 +11,9 @@ use empower_engine::{
 };
 use rfd::FileDialog;
 
-use crate::docking_space::viewport::graph_viewport::{
-    GraphViewportAction, area_select::AreaSelect,
+use crate::{
+    docking_space::viewport::graph_viewport::{GraphViewportAction, area_select::AreaSelect},
+    studio_context::theme,
 };
 
 const NODE_BODY_COLOR: egui::Color32 = egui::Color32::from_rgb(63, 63, 63);
@@ -376,7 +377,13 @@ fn show_setting(
                     variable_id,
                 }) => variables
                     .get(variable_id)
-                    .map(|definition| definition.name.as_str())
+                    .map(|definition| {
+                        if definition.name.is_empty() {
+                            "<unnamed>"
+                        } else {
+                            definition.name.as_str()
+                        }
+                    })
                     .unwrap_or("unknown"),
                 None => "None",
             };
@@ -389,10 +396,15 @@ fn show_setting(
                 .show_ui(&mut row_ui, |ui| {
                     ui.selectable_value(value, None, "None");
                     for definition in variables.variables() {
+                        let display_name = if definition.name.is_empty() {
+                            "<unnamed>"
+                        } else {
+                            definition.name.as_str()
+                        };
                         ui.selectable_value(
                             value,
                             Some(VariableReference::local(definition.id)),
-                            format!("{} ({})", definition.name, definition.value_type),
+                            format!("{} ({})", display_name, definition.value_type),
                         );
                     }
                 });
@@ -423,9 +435,9 @@ fn show_setting(
 const PORT_LIST_FONT_SIZE: f32 = 24.0;
 const PORT_LIST_CONTROL_HEIGHT: f32 = 40.0;
 const PORT_LIST_REMOVE_WIDTH: f32 = 40.0;
-const PORT_LIST_REMOVE_FILL: egui::Color32 = egui::Color32::from_rgb(82, 42, 44);
-const PORT_LIST_REMOVE_STROKE: egui::Color32 = egui::Color32::from_rgb(132, 62, 66);
-const PORT_LIST_REMOVE_TEXT: egui::Color32 = egui::Color32::from_rgb(240, 190, 192);
+const PORT_LIST_REMOVE_FILL: egui::Color32 = theme::DANGER_FILL;
+const PORT_LIST_REMOVE_STROKE: egui::Color32 = theme::DANGER_STROKE;
+const PORT_LIST_REMOVE_TEXT: egui::Color32 = theme::DANGER_TEXT;
 const PORT_LIST_TYPE_WIDTH: f32 = 150.0;
 const PORT_LIST_GAP: f32 = 10.0;
 

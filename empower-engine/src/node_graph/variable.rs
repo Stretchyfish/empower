@@ -76,7 +76,7 @@ impl VariableTable {
             .find(|variable| variable.id == variable_id)
     }
 
-    pub fn get_mut(&mut self, variable_id: VariableId) -> Option<&mut VariableDefinition> {
+    fn get_mut(&mut self, variable_id: VariableId) -> Option<&mut VariableDefinition> {
         self.variables
             .iter_mut()
             .find(|variable| variable.id == variable_id)
@@ -176,5 +176,55 @@ impl VariableTable {
             .iter()
             .position(|variable| variable.id == variable_id)?;
         Some(self.variables.remove(position))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::value::BaseType;
+
+    #[test]
+    fn variable_table_manages_ids_defaults_and_mutations() {
+        let mut table = VariableTable::new();
+        assert_eq!(table.next_default_name(), "variable_1");
+
+        // Mismatched default value falls back to the type's default.
+        let id1 = table.add(
+            "variable_1",
+            ValueType::single(BaseType::Integer),
+            Some(Value::Bool(true)),
+        );
+        assert_eq!(table.get(id1).unwrap().default_value, Value::Integer(0));
+        assert_eq!(table.next_default_name(), "variable_2");
+
+        // Removing an entry keeps IDs strictly monotonic while allowing name reuse.
+        let id2 = table.add("variable_2", ValueType::single(BaseType::Float), None);
+        assert!(id2 > id1);
+        assert!(table.remove(id1).is_some());
+        assert_eq!(table.next_default_name(), "variable_1");
+        let id3 = table.add("variable_1", ValueType::single(BaseType::Bool), None);
+        assert!(id3 > id2);
+
+        // Rename & missing rename.
+        assert!(table.rename(id3, "flag"));
+        assert_eq!(table.get(id3).unwrap().name, "flag");
+        assert!(!table.rename(999, "missing"));
+
+        // set_type resets incompatible default; no-op returns false.
+        assert!(table.set_default_value(id3, Value::Bool(true)).is_ok());
+        assert!(table.set_default_value(id3, Value::Integer(1)).is_err());
+        assert!(!table.set_type(id3, ValueType::single(BaseType::Bool)));
+        assert!(table.set_type(id3, ValueType::single(BaseType::Text)));
+        assert_eq!(
+            table.get(id3).unwrap().default_value,
+            Value::Text(String::new())
+        );
+
+        // Deserializing with stale next_id recovers cleanly.
+        let json = r#"{"next_id":1,"variables":[{"id":10,"name":"x","value_type":{"base":"Integer","container":"Single"},"default_value":{"Integer":7}}]}"#;
+        let mut restored: VariableTable = serde_json::from_str(json).unwrap();
+        let next_id = restored.add("y", ValueType::single(BaseType::Integer), None);
+        assert_eq!(next_id, 11);
     }
 }

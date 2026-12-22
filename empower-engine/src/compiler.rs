@@ -10,7 +10,9 @@ use crate::node_graph::Port;
 use crate::node_graph::node::node_kind::{GetVariableNode, SetVariableNode};
 use crate::node_graph::port;
 use crate::node_graph::port::PortKind;
-use crate::node_graph::variable::{VariableId, VariableScope};
+use crate::node_graph::variable::{
+    VariableDefinition, VariableId, VariableReference, VariableScope,
+};
 use crate::project::{Project, ProjectState};
 use crate::value::{Value, ValueType};
 
@@ -157,6 +159,22 @@ pub fn compile_graph(
     let mut compiled_graph_context = CompiledGraphContext::new(graph_id);
 
     for variable in node_graph.variables.variables() {
+        if compiled_graph_context
+            .local_variable_registers
+            .contains_key(&variable.id)
+        {
+            return Err(format!(
+                "Duplicate local variable id {} ('{}') in graph '{}'",
+                variable.id, variable.name, node_graph.name
+            ));
+        }
+        if !variable.default_value.matches_type(variable.value_type) {
+            return Err(format!(
+                "Local variable '{}' ({}) has a default value that does not match type {}",
+                variable.name, variable.id, variable.value_type
+            ));
+        }
+
         let register = compiled_graph_context.register_size;
         compiled_graph_context
             .local_variable_registers
@@ -417,6 +435,61 @@ fn compile_node_chain(
     Ok(())
 }
 
+fn resolve_variable<'a>(
+    ctx: &CompiledGraphContext,
+    node_graph: &'a NodeGraph,
+    node_label: &str,
+    node_key: &NodeGraphKey,
+    reference: Option<VariableReference>,
+) -> Result<(&'a VariableDefinition, RegisterAddress), String> {
+    let Some(reference) = reference else {
+        return Err(format!(
+            "{} variable node ({}) has no variable selected",
+            node_label, node_key
+        ));
+    };
+
+    match reference.scope {
+        VariableScope::Local => {
+            let Some(definition) = node_graph.variables.get(reference.variable_id) else {
+                return Err(format!(
+                    "{} variable node ({}) references missing local variable {}",
+                    node_label, node_key, reference.variable_id
+                ));
+            };
+            let Some(&variable_register) = ctx.local_variable_registers.get(&reference.variable_id)
+            else {
+                return Err(format!(
+                    "Local variable '{}' ({}) has no allocated register",
+                    definition.name, reference.variable_id
+                ));
+            };
+            Ok((definition, variable_register))
+        }
+    }
+}
+
+fn data_ports_match_type(
+    node_graph: &NodeGraph,
+    port_keys: &[NodeGraphKey],
+    expected_type: ValueType,
+) -> bool {
+    let mut matched = false;
+    for port_key in port_keys {
+        let Some(port) = node_graph.ports.get(port_key) else {
+            return false;
+        };
+        if port.kind != PortKind::Data {
+            continue;
+        }
+        if matched || port.compatible_types != [expected_type] {
+            return false;
+        }
+        matched = true;
+    }
+    matched
+}
+
 fn try_compile_variable_node(
     ctx: &CompiledGraphContext,
     node_graph: &NodeGraph,
@@ -426,35 +499,12 @@ fn try_compile_variable_node(
     output_register_addresses: &[RegisterAddress],
 ) -> Result<Option<CompilePlan>, String> {
     if let Some(get_node) = node.kind.as_any().downcast_ref::<GetVariableNode>() {
-        let Some(reference) = get_node.variable else {
-            return Err(format!(
-                "Get variable node ({}) has no variable selected",
-                node_key
-            ));
-        };
-
-        let (definition, variable_register) = match reference.scope {
-            VariableScope::Local => {
-                let Some(definition) = node_graph.variables.get(reference.variable_id) else {
-                    return Err(format!(
-                        "Get variable node ({}) references missing local variable {}",
-                        node_key, reference.variable_id
-                    ));
-                };
-                let Some(&variable_register) =
-                    ctx.local_variable_registers.get(&reference.variable_id)
-                else {
-                    return Err(format!(
-                        "Local variable '{}' ({}) has no allocated register",
-                        definition.name, reference.variable_id
-                    ));
-                };
-                (definition, variable_register)
-            }
-        };
+        let (definition, variable_register) =
+            resolve_variable(ctx, node_graph, "Get", node_key, get_node.variable)?;
 
         if get_node.cached_value_type != Some(definition.value_type)
             || output_register_addresses.len() != 1
+            || !data_ports_match_type(node_graph, &node.output_port_keys, definition.value_type)
         {
             return Err(format!(
                 "Get variable node ({}) port type is out of sync with variable '{}'",
@@ -471,36 +521,14 @@ fn try_compile_variable_node(
     }
 
     if let Some(set_node) = node.kind.as_any().downcast_ref::<SetVariableNode>() {
-        let Some(reference) = set_node.variable else {
-            return Err(format!(
-                "Set variable node ({}) has no variable selected",
-                node_key
-            ));
-        };
-
-        let (definition, variable_register) = match reference.scope {
-            VariableScope::Local => {
-                let Some(definition) = node_graph.variables.get(reference.variable_id) else {
-                    return Err(format!(
-                        "Set variable node ({}) references missing local variable {}",
-                        node_key, reference.variable_id
-                    ));
-                };
-                let Some(&variable_register) =
-                    ctx.local_variable_registers.get(&reference.variable_id)
-                else {
-                    return Err(format!(
-                        "Local variable '{}' ({}) has no allocated register",
-                        definition.name, reference.variable_id
-                    ));
-                };
-                (definition, variable_register)
-            }
-        };
+        let (definition, variable_register) =
+            resolve_variable(ctx, node_graph, "Set", node_key, set_node.variable)?;
 
         if set_node.cached_value_type != Some(definition.value_type)
             || compiled_inputs.len() != 1
             || output_register_addresses.len() != 1
+            || !data_ports_match_type(node_graph, &node.input_port_keys, definition.value_type)
+            || !data_ports_match_type(node_graph, &node.output_port_keys, definition.value_type)
         {
             return Err(format!(
                 "Set variable node ({}) port type is out of sync with variable '{}'",

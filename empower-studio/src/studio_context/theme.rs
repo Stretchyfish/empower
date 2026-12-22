@@ -14,6 +14,10 @@ pub const ACCENT_FILL_STRONG: egui::Color32 = egui::Color32::from_rgb(104, 72, 4
 pub const ACCENT_STROKE: egui::Color32 = egui::Color32::from_rgb(165, 102, 43);
 pub const ACCENT_TEXT: egui::Color32 = egui::Color32::from_rgb(247, 199, 151);
 
+pub const DANGER_FILL: egui::Color32 = egui::Color32::from_rgb(82, 42, 44);
+pub const DANGER_STROKE: egui::Color32 = egui::Color32::from_rgb(132, 62, 66);
+pub const DANGER_TEXT: egui::Color32 = egui::Color32::from_rgb(240, 190, 192);
+
 pub const TEXT_PRIMARY: egui::Color32 = egui::Color32::from_rgb(232, 232, 236);
 pub const TEXT_SECONDARY: egui::Color32 = egui::Color32::from_rgb(180, 180, 190);
 pub const TEXT_MUTED: egui::Color32 = egui::Color32::from_rgb(144, 144, 154);
