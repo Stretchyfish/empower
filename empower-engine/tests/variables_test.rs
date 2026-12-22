@@ -45,7 +45,7 @@ fn local_variable_default_set_get_and_passthrough_snapshot() {
             Some(Value::Integer(5)),
         );
 
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let get_initial = graph.add_node(
             GetVariableNode::local(x_id, ValueType::single(BaseType::Integer)),
             None,
@@ -57,7 +57,7 @@ fn local_variable_default_set_get_and_passthrough_snapshot() {
             None,
         );
         graph
-            .set_port_value(set_ten.input_port_keys[1], Value::Integer(10))
+            .set_port_value(set_ten.input_port_ids[1], Value::Integer(10))
             .unwrap();
 
         let set_twenty = graph.add_node(
@@ -65,7 +65,7 @@ fn local_variable_default_set_get_and_passthrough_snapshot() {
             None,
         );
         graph
-            .set_port_value(set_twenty.input_port_keys[1], Value::Integer(20))
+            .set_port_value(set_twenty.input_port_ids[1], Value::Integer(20))
             .unwrap();
 
         let print_snapshot = graph.add_node(PrintNode, None);
@@ -76,51 +76,48 @@ fn local_variable_default_set_get_and_passthrough_snapshot() {
         let print_latest = graph.add_node(PrintNode, None);
 
         graph
-            .add_connection(
-                &start.output_port_keys[0],
-                &print_initial.input_port_keys[0],
-            )
+            .add_connection(&start.output_port_ids[0], &print_initial.input_port_ids[0])
             .unwrap();
         graph
             .add_connection(
-                &get_initial.output_port_keys[0],
-                &print_initial.input_port_keys[1],
+                &get_initial.output_port_ids[0],
+                &print_initial.input_port_ids[1],
             )
             .unwrap();
 
         graph
             .add_connection(
-                &print_initial.output_port_keys[0],
-                &set_ten.input_port_keys[0],
+                &print_initial.output_port_ids[0],
+                &set_ten.input_port_ids[0],
             )
             .unwrap();
         graph
-            .add_connection(&set_ten.output_port_keys[0], &set_twenty.input_port_keys[0])
+            .add_connection(&set_ten.output_port_ids[0], &set_twenty.input_port_ids[0])
             .unwrap();
         graph
             .add_connection(
-                &set_twenty.output_port_keys[0],
-                &print_snapshot.input_port_keys[0],
+                &set_twenty.output_port_ids[0],
+                &print_snapshot.input_port_ids[0],
             )
             .unwrap();
         // Wire from set_ten's pass-through output after set_twenty has already run.
         graph
             .add_connection(
-                &set_ten.output_port_keys[1],
-                &print_snapshot.input_port_keys[1],
+                &set_ten.output_port_ids[1],
+                &print_snapshot.input_port_ids[1],
             )
             .unwrap();
 
         graph
             .add_connection(
-                &print_snapshot.output_port_keys[0],
-                &print_latest.input_port_keys[0],
+                &print_snapshot.output_port_ids[0],
+                &print_latest.input_port_ids[0],
             )
             .unwrap();
         graph
             .add_connection(
-                &get_latest.output_port_keys[0],
-                &print_latest.input_port_keys[1],
+                &get_latest.output_port_ids[0],
+                &print_latest.input_port_ids[1],
             )
             .unwrap();
     }
@@ -142,7 +139,7 @@ fn pure_data_node_reevaluates_after_variable_mutation() {
             Some(Value::Integer(2)),
         );
 
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let get_x = graph.add_node(
             GetVariableNode::local(x_id, ValueType::single(BaseType::Integer)),
             None,
@@ -154,35 +151,29 @@ fn pure_data_node_reevaluates_after_variable_mutation() {
             None,
         );
         graph
-            .set_port_value(set_x.input_port_keys[1], Value::Integer(10))
+            .set_port_value(set_x.input_port_ids[1], Value::Integer(10))
             .unwrap();
         let print_after = graph.add_node(PrintNode, None);
 
         // Single Formula node feeds BOTH Print #1 and Print #2.
         graph
-            .add_connection(&get_x.output_port_keys[0], &formula.input_port_keys[0])
+            .add_connection(&get_x.output_port_ids[0], &formula.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(
-                &formula.output_port_keys[0],
-                &print_before.input_port_keys[1],
-            )
+            .add_connection(&formula.output_port_ids[0], &print_before.input_port_ids[1])
             .unwrap();
         graph
-            .add_connection(
-                &formula.output_port_keys[0],
-                &print_after.input_port_keys[1],
-            )
+            .add_connection(&formula.output_port_ids[0], &print_after.input_port_ids[1])
             .unwrap();
 
         graph
-            .add_connection(&start.output_port_keys[0], &print_before.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &print_before.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&print_before.output_port_keys[0], &set_x.input_port_keys[0])
+            .add_connection(&print_before.output_port_ids[0], &set_x.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&set_x.output_port_keys[0], &print_after.input_port_keys[0])
+            .add_connection(&set_x.output_port_ids[0], &print_after.input_port_ids[0])
             .unwrap();
     }
 
@@ -203,17 +194,17 @@ fn loop_accumulator_with_local_variable() {
             Some(Value::Float(0.0)),
         );
 
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let sequence = graph.add_node(SequenceNode::new(), None);
         let loop_node = graph.add_node(LoopNode::ranged(), None);
         graph
-            .set_port_value(loop_node.input_port_keys[1], Value::Integer(0))
+            .set_port_value(loop_node.input_port_ids[1], Value::Integer(0))
             .unwrap();
         graph
-            .set_port_value(loop_node.input_port_keys[2], Value::Integer(1))
+            .set_port_value(loop_node.input_port_ids[2], Value::Integer(1))
             .unwrap();
         graph
-            .set_port_value(loop_node.input_port_keys[3], Value::Integer(5))
+            .set_port_value(loop_node.input_port_ids[3], Value::Integer(5))
             .unwrap();
 
         let get_sum = graph.add_node(
@@ -228,39 +219,33 @@ fn loop_accumulator_with_local_variable() {
         let print_sum = graph.add_node(PrintNode, None);
 
         graph
-            .add_connection(&start.output_port_keys[0], &sequence.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &sequence.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&sequence.output_port_keys[0], &loop_node.input_port_keys[0])
+            .add_connection(&sequence.output_port_ids[0], &loop_node.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&loop_node.output_port_keys[0], &set_sum.input_port_keys[0])
-            .unwrap();
-
-        graph
-            .add_connection(
-                &get_sum.output_port_keys[0],
-                &add_formula.input_port_keys[0],
-            )
-            .unwrap();
-        graph
-            .add_connection(
-                &loop_node.output_port_keys[2],
-                &add_formula.input_port_keys[1],
-            )
-            .unwrap();
-        graph
-            .add_connection(
-                &add_formula.output_port_keys[0],
-                &set_sum.input_port_keys[1],
-            )
+            .add_connection(&loop_node.output_port_ids[0], &set_sum.input_port_ids[0])
             .unwrap();
 
         graph
-            .add_connection(&sequence.output_port_keys[1], &print_sum.input_port_keys[0])
+            .add_connection(&get_sum.output_port_ids[0], &add_formula.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&get_sum.output_port_keys[0], &print_sum.input_port_keys[1])
+            .add_connection(
+                &loop_node.output_port_ids[2],
+                &add_formula.input_port_ids[1],
+            )
+            .unwrap();
+        graph
+            .add_connection(&add_formula.output_port_ids[0], &set_sum.input_port_ids[1])
+            .unwrap();
+
+        graph
+            .add_connection(&sequence.output_port_ids[1], &print_sum.input_port_ids[0])
+            .unwrap();
+        graph
+            .add_connection(&get_sum.output_port_ids[0], &print_sum.input_port_ids[1])
             .unwrap();
     }
 
@@ -282,11 +267,11 @@ fn branch_convergence_with_local_variable() {
             Some(Value::Text("none".to_string())),
         );
 
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let sequence = graph.add_node(SequenceNode::new(), None);
         let branch = graph.add_node(BranchNode, None);
         graph
-            .set_port_value(branch.input_port_keys[1], Value::Bool(false))
+            .set_port_value(branch.input_port_ids[1], Value::Bool(false))
             .unwrap();
 
         let set_true = graph.add_node(
@@ -294,7 +279,7 @@ fn branch_convergence_with_local_variable() {
             None,
         );
         graph
-            .set_port_value(set_true.input_port_keys[1], Value::Text("Pass".to_string()))
+            .set_port_value(set_true.input_port_ids[1], Value::Text("Pass".to_string()))
             .unwrap();
 
         let set_false = graph.add_node(
@@ -302,10 +287,7 @@ fn branch_convergence_with_local_variable() {
             None,
         );
         graph
-            .set_port_value(
-                set_false.input_port_keys[1],
-                Value::Text("Fail".to_string()),
-            )
+            .set_port_value(set_false.input_port_ids[1], Value::Text("Fail".to_string()))
             .unwrap();
 
         let get_label = graph.add_node(
@@ -315,28 +297,25 @@ fn branch_convergence_with_local_variable() {
         let print_label = graph.add_node(PrintNode, None);
 
         graph
-            .add_connection(&start.output_port_keys[0], &sequence.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &sequence.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&sequence.output_port_keys[0], &branch.input_port_keys[0])
+            .add_connection(&sequence.output_port_ids[0], &branch.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&branch.output_port_keys[0], &set_true.input_port_keys[0])
+            .add_connection(&branch.output_port_ids[0], &set_true.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&branch.output_port_keys[1], &set_false.input_port_keys[0])
+            .add_connection(&branch.output_port_ids[1], &set_false.input_port_ids[0])
             .unwrap();
 
         graph
-            .add_connection(
-                &sequence.output_port_keys[1],
-                &print_label.input_port_keys[0],
-            )
+            .add_connection(&sequence.output_port_ids[1], &print_label.input_port_ids[0])
             .unwrap();
         graph
             .add_connection(
-                &get_label.output_port_keys[0],
-                &print_label.input_port_keys[1],
+                &get_label.output_port_ids[0],
+                &print_label.input_port_ids[1],
             )
             .unwrap();
     }
@@ -358,10 +337,10 @@ fn subgraph_local_variables_reset_each_call_frame() {
 
     {
         let sub_graph = project.assets.get_node_graph_mut(&sub_graph_id).unwrap();
-        let end_key = sub_graph.end_node_key.unwrap();
+        let end_id = sub_graph.end_node_id.unwrap();
         sub_graph
             .nodes
-            .get_mut(&end_key)
+            .get_mut(&end_id)
             .unwrap()
             .kind
             .as_any_mut()
@@ -372,7 +351,7 @@ fn subgraph_local_variables_reset_each_call_frame() {
                 "result".to_string(),
                 vec![ValueType::single(BaseType::Float)],
             ));
-        sub_graph.refresh_node(&end_key);
+        sub_graph.refresh_node(&end_id);
 
         let count_id = sub_graph.add_local_variable(
             "count",
@@ -380,8 +359,8 @@ fn subgraph_local_variables_reset_each_call_frame() {
             Some(Value::Float(1.0)),
         );
 
-        let start = sub_graph.get_node_handle(sub_graph.start_node_key);
-        let end = sub_graph.get_node_handle(end_key);
+        let start = sub_graph.get_node_handle(sub_graph.start_node_id);
+        let end = sub_graph.get_node_handle(end_id);
         let get_count = sub_graph.add_node(
             GetVariableNode::local(count_id, ValueType::single(BaseType::Float)),
             None,
@@ -393,19 +372,19 @@ fn subgraph_local_variables_reset_each_call_frame() {
         );
 
         sub_graph
-            .add_connection(&start.output_port_keys[0], &set_count.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &set_count.input_port_ids[0])
             .unwrap();
         sub_graph
-            .add_connection(&get_count.output_port_keys[0], &plus_one.input_port_keys[0])
+            .add_connection(&get_count.output_port_ids[0], &plus_one.input_port_ids[0])
             .unwrap();
         sub_graph
-            .add_connection(&plus_one.output_port_keys[0], &set_count.input_port_keys[1])
+            .add_connection(&plus_one.output_port_ids[0], &set_count.input_port_ids[1])
             .unwrap();
         sub_graph
-            .add_connection(&set_count.output_port_keys[0], &end.input_port_keys[0])
+            .add_connection(&set_count.output_port_ids[0], &end.input_port_ids[0])
             .unwrap();
         sub_graph
-            .add_connection(&get_count.output_port_keys[0], &end.input_port_keys[1])
+            .add_connection(&get_count.output_port_ids[0], &end.input_port_ids[1])
             .unwrap();
     }
 
@@ -419,29 +398,29 @@ fn subgraph_local_variables_reset_each_call_frame() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = entry.get_node_handle(entry.start_node_key);
+        let start = entry.get_node_handle(entry.start_node_id);
         let call_1 = entry.add_node(sub_node_template.clone(), None);
         let print_1 = entry.add_node(PrintNode, None);
         let call_2 = entry.add_node(sub_node_template, None);
         let print_2 = entry.add_node(PrintNode, None);
 
         entry
-            .add_connection(&start.output_port_keys[0], &call_1.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &call_1.input_port_ids[0])
             .unwrap();
         entry
-            .add_connection(&call_1.output_port_keys[0], &print_1.input_port_keys[0])
+            .add_connection(&call_1.output_port_ids[0], &print_1.input_port_ids[0])
             .unwrap();
         entry
-            .add_connection(&call_1.output_port_keys[1], &print_1.input_port_keys[1])
+            .add_connection(&call_1.output_port_ids[1], &print_1.input_port_ids[1])
             .unwrap();
         entry
-            .add_connection(&print_1.output_port_keys[0], &call_2.input_port_keys[0])
+            .add_connection(&print_1.output_port_ids[0], &call_2.input_port_ids[0])
             .unwrap();
         entry
-            .add_connection(&call_2.output_port_keys[0], &print_2.input_port_keys[0])
+            .add_connection(&call_2.output_port_ids[0], &print_2.input_port_ids[0])
             .unwrap();
         entry
-            .add_connection(&call_2.output_port_keys[1], &print_2.input_port_keys[1])
+            .add_connection(&call_2.output_port_ids[1], &print_2.input_port_ids[1])
             .unwrap();
     }
 
@@ -467,34 +446,34 @@ fn variable_type_change_and_removal_sync_nodes_and_connections() {
     // Connect get(int) -> set(int)
     graph
         .add_connection(
-            &get_handle.output_port_keys[0],
-            &set_handle.input_port_keys[1],
+            &get_handle.output_port_ids[0],
+            &set_handle.input_port_ids[1],
         )
         .unwrap();
 
     // Change variable type to Bool: get(bool) and set(bool) stay compatible and keep their wire.
     graph.set_local_variable_type(var_id, ValueType::single(BaseType::Bool));
-    let get_after_bool = graph.get_node_handle(get_handle.node_key);
-    let set_after_bool = graph.get_node_handle(set_handle.node_key);
+    let get_after_bool = graph.get_node_handle(get_handle.node_id);
+    let set_after_bool = graph.get_node_handle(set_handle.node_id);
     assert_eq!(
         graph
             .ports
-            .get(&get_after_bool.output_port_keys[0])
+            .get(&get_after_bool.output_port_ids[0])
             .unwrap()
             .single_compatible_type(),
         Some(ValueType::single(BaseType::Bool))
     );
     assert_eq!(
-        graph.connections_in.get(&set_after_bool.input_port_keys[1]),
-        Some(&get_after_bool.output_port_keys[0]),
+        graph.connections_in.get(&set_after_bool.input_port_ids[1]),
+        Some(&get_after_bool.output_port_ids[0]),
         "get(x) -> set(x) wire should remain connected when x's type changes"
     );
 
     // Connect get(bool) -> branch(bool)
     graph
         .add_connection(
-            &get_after_bool.output_port_keys[0],
-            &branch_handle.input_port_keys[1],
+            &get_after_bool.output_port_ids[0],
+            &branch_handle.input_port_ids[1],
         )
         .unwrap();
 
@@ -503,16 +482,16 @@ fn variable_type_change_and_removal_sync_nodes_and_connections() {
     assert!(
         !graph
             .connections_in
-            .contains_key(&branch_handle.input_port_keys[1])
+            .contains_key(&branch_handle.input_port_ids[1])
     );
 
     // Remove variable: referencing nodes clear their selection and drop data ports.
     graph.remove_local_variable(var_id);
-    let get_after_remove = graph.get_node_handle(get_handle.node_key);
-    let set_after_remove = graph.get_node_handle(set_handle.node_key);
-    assert!(get_after_remove.output_port_keys.is_empty());
-    assert_eq!(set_after_remove.input_port_keys.len(), 1);
-    assert_eq!(set_after_remove.output_port_keys.len(), 1);
+    let get_after_remove = graph.get_node_handle(get_handle.node_id);
+    let set_after_remove = graph.get_node_handle(set_handle.node_id);
+    assert!(get_after_remove.output_port_ids.is_empty());
+    assert_eq!(set_after_remove.input_port_ids.len(), 1);
+    assert_eq!(set_after_remove.output_port_ids.len(), 1);
 }
 
 #[test]
@@ -523,13 +502,10 @@ fn compile_errors_for_unselected_or_missing_variable() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let set_unselected = graph.add_node(SetVariableNode::new(), None);
         graph
-            .add_connection(
-                &start.output_port_keys[0],
-                &set_unselected.input_port_keys[0],
-            )
+            .add_connection(&start.output_port_ids[0], &set_unselected.input_port_ids[0])
             .unwrap();
     }
 
@@ -547,12 +523,12 @@ fn compile_errors_for_unselected_or_missing_variable() {
             .assets
             .get_node_graph_mut(&project_missing.entry_graph)
             .unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let mut set_missing = SetVariableNode::local(999, ValueType::single(BaseType::Integer));
         set_missing.variable = Some(VariableReference::local(999));
         let set_handle = graph.add_node(set_missing, None);
         graph
-            .add_connection(&start.output_port_keys[0], &set_handle.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &set_handle.input_port_ids[0])
             .unwrap();
     }
 
@@ -591,7 +567,7 @@ fn diamond_pure_dependency_reevaluates_cleanly_after_variable_mutation() {
             Some(Value::Integer(3)),
         );
 
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let get_x = graph.add_node(
             GetVariableNode::local(x_id, ValueType::single(BaseType::Integer)),
             None,
@@ -605,43 +581,37 @@ fn diamond_pure_dependency_reevaluates_cleanly_after_variable_mutation() {
             None,
         );
         graph
-            .set_port_value(set_x.input_port_keys[1], Value::Integer(5))
+            .set_port_value(set_x.input_port_ids[1], Value::Integer(5))
             .unwrap();
         let print_after = graph.add_node(PrintNode, None);
 
         graph
-            .add_connection(&get_x.output_port_keys[0], &left.input_port_keys[0])
+            .add_connection(&get_x.output_port_ids[0], &left.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&get_x.output_port_keys[0], &right.input_port_keys[0])
+            .add_connection(&get_x.output_port_ids[0], &right.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&left.output_port_keys[0], &combine.input_port_keys[0])
+            .add_connection(&left.output_port_ids[0], &combine.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&right.output_port_keys[0], &combine.input_port_keys[1])
+            .add_connection(&right.output_port_ids[0], &combine.input_port_ids[1])
             .unwrap();
         graph
-            .add_connection(
-                &combine.output_port_keys[0],
-                &print_before.input_port_keys[1],
-            )
+            .add_connection(&combine.output_port_ids[0], &print_before.input_port_ids[1])
             .unwrap();
         graph
-            .add_connection(
-                &combine.output_port_keys[0],
-                &print_after.input_port_keys[1],
-            )
+            .add_connection(&combine.output_port_ids[0], &print_after.input_port_ids[1])
             .unwrap();
 
         graph
-            .add_connection(&start.output_port_keys[0], &print_before.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &print_before.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&print_before.output_port_keys[0], &set_x.input_port_keys[0])
+            .add_connection(&print_before.output_port_ids[0], &set_x.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&set_x.output_port_keys[0], &print_after.input_port_keys[0])
+            .add_connection(&set_x.output_port_ids[0], &print_after.input_port_ids[0])
             .unwrap();
     }
 
@@ -660,8 +630,8 @@ fn create_node_copy_and_variable_switching_preserve_valid_wires() {
         GetVariableNode::local(a_id, ValueType::single(BaseType::Integer)),
         None,
     );
-    let copied_get_key = graph.create_node_copy(&get_handle.node_key);
-    let copied_get = graph.get_node_handle(copied_get_key);
+    let copied_get_id = graph.create_node_copy(&get_handle.node_id);
+    let copied_get = graph.get_node_handle(copied_get_id);
 
     let set_handle = graph.add_node(
         SetVariableNode::local(a_id, ValueType::single(BaseType::Integer)),
@@ -669,43 +639,43 @@ fn create_node_copy_and_variable_switching_preserve_valid_wires() {
     );
     graph
         .add_connection(
-            &copied_get.output_port_keys[0],
-            &set_handle.input_port_keys[1],
+            &copied_get.output_port_ids[0],
+            &set_handle.input_port_ids[1],
         )
         .unwrap();
 
     // Switch copied Get from `a` (int) to `b` (int): wire remains connected.
     graph
         .nodes
-        .get_mut(&copied_get_key)
+        .get_mut(&copied_get_id)
         .unwrap()
         .kind
         .as_any_mut()
         .downcast_mut::<GetVariableNode>()
         .unwrap()
         .variable = Some(VariableReference::local(b_id));
-    graph.sync_variable_node(copied_get_key);
+    graph.sync_variable_node(copied_get_id);
     assert!(
         graph
             .connections_in
-            .contains_key(&set_handle.input_port_keys[1])
+            .contains_key(&set_handle.input_port_ids[1])
     );
 
     // Switch copied Get from `b` (int) to `c` (text): incompatible wire disconnects.
     graph
         .nodes
-        .get_mut(&copied_get_key)
+        .get_mut(&copied_get_id)
         .unwrap()
         .kind
         .as_any_mut()
         .downcast_mut::<GetVariableNode>()
         .unwrap()
         .variable = Some(VariableReference::local(c_id));
-    graph.sync_variable_node(copied_get_key);
+    graph.sync_variable_node(copied_get_id);
     assert!(
         !graph
             .connections_in
-            .contains_key(&set_handle.input_port_keys[1])
+            .contains_key(&set_handle.input_port_ids[1])
     );
 }
 
@@ -718,17 +688,17 @@ fn get_variable_and_out_of_sync_compile_errors() {
             .assets
             .get_node_graph_mut(&project_missing_get.entry_graph)
             .unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let get_missing = graph.add_node(
             GetVariableNode::local(777, ValueType::single(BaseType::Integer)),
             None,
         );
         let print = graph.add_node(PrintNode, None);
         graph
-            .add_connection(&start.output_port_keys[0], &print.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &print.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&get_missing.output_port_keys[0], &print.input_port_keys[1])
+            .add_connection(&get_missing.output_port_ids[0], &print.input_port_ids[1])
             .unwrap();
     }
     let err = compile(&mut project_missing_get, &CompileSettings::new())
@@ -747,13 +717,13 @@ fn get_variable_and_out_of_sync_compile_errors() {
             .get_node_graph_mut(&project_out_of_sync.entry_graph)
             .unwrap();
         let var_id = graph.add_local_variable("x", ValueType::single(BaseType::Bool), None);
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let stale_set = graph.add_node(
             SetVariableNode::local(var_id, ValueType::single(BaseType::Integer)),
             None,
         );
         graph
-            .add_connection(&start.output_port_keys[0], &stale_set.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &stale_set.input_port_ids[0])
             .unwrap();
     }
     let err = compile(&mut project_out_of_sync, &CompileSettings::new())

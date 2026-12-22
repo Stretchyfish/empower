@@ -1,7 +1,7 @@
 use std::collections::{HashMap, VecDeque};
 
 use empower_engine::node_graph::port::{PortDirection, PortKind};
-use empower_engine::node_graph::{NodeGraphKey, Port};
+use empower_engine::node_graph::{Port, PortId};
 use empower_engine::value::{BaseType, ContainerKind, Value, ValueType};
 
 use super::GraphViewportAction;
@@ -89,7 +89,7 @@ fn paint_port(
 pub fn show(
     ui: &mut egui::Ui,
     node_position: &egui::Pos2,
-    port_key: &NodeGraphKey,
+    port_id: &PortId,
     port: &Port,
     port_index: usize,
     port_has_connection: &bool,
@@ -99,8 +99,8 @@ pub fn show(
     graph_viewport_title: &String,
     graph_viewport_action: &mut VecDeque<GraphViewportAction>,
     layout: &NodeLayout,
-    cached_port_positions: &mut HashMap<NodeGraphKey, egui::Pos2>,
-    cached_editable_port_value: &mut HashMap<NodeGraphKey, EditablePortValue>,
+    cached_port_positions: &mut HashMap<PortId, egui::Pos2>,
+    cached_editable_port_value: &mut HashMap<PortId, EditablePortValue>,
     developer_mode: &bool,
 ) {
     let port_position = *node_position + layout.port_offset(port.direction, port_index);
@@ -112,7 +112,7 @@ pub fn show(
         egui::Id::new((
             graph_viewport_title,
             "port",
-            port.node_key,
+            port.node_id,
             is_input,
             port_index,
         )),
@@ -120,15 +120,11 @@ pub fn show(
     );
 
     if port_response.drag_started() {
-        graph_viewport_action.push_back(GraphViewportAction::ClickedPort {
-            port_key: *port_key,
-        });
+        graph_viewport_action.push_back(GraphViewportAction::ClickedPort { port_id: *port_id });
     }
 
     if port_response.clicked() {
-        graph_viewport_action.push_back(GraphViewportAction::ClickedPort {
-            port_key: *port_key,
-        });
+        graph_viewport_action.push_back(GraphViewportAction::ClickedPort { port_id: *port_id });
     }
 
     let resolved_display_type = connected_value_type.or_else(|| port.single_compatible_type());
@@ -175,7 +171,7 @@ pub fn show(
 
     if *developer_mode {
         let is_hollow_data_port = port.kind == PortKind::Data && resolved_display_type.is_none();
-        let key_text_color = if is_hollow_data_port || highlight == PortHighlight::Incompatible {
+        let id_text_color = if is_hollow_data_port || highlight == PortHighlight::Incompatible {
             egui::Color32::WHITE
         } else {
             egui::Color32::BLACK
@@ -183,18 +179,18 @@ pub fn show(
         ui.painter().text(
             port_position,
             egui::Align2::CENTER_CENTER,
-            port_key.to_string(),
+            port_id.to_string(),
             egui::FontId::proportional(25.0),
-            key_text_color,
+            id_text_color,
         );
     }
 
-    cached_port_positions.insert(*port_key, port_position); // @TODO, find a better way of handling these two caches
+    cached_port_positions.insert(*port_id, port_position); // @TODO, find a better way of handling these two caches
 
-    if !cached_editable_port_value.contains_key(port_key) {
-        cached_editable_port_value.insert(*port_key, EditablePortValue::from(port));
+    if !cached_editable_port_value.contains_key(port_id) {
+        cached_editable_port_value.insert(*port_id, EditablePortValue::from(port));
     } else if matches!(EditablePortValue::from(port), EditablePortValue::None) {
-        cached_editable_port_value.insert(*port_key, EditablePortValue::None);
+        cached_editable_port_value.insert(*port_id, EditablePortValue::None);
     }
 
     if hide_label_and_editor {
@@ -256,7 +252,7 @@ pub fn show(
         egui::Color32::RED
     };
 
-    let editable_port_value = cached_editable_port_value.get_mut(port_key).unwrap(); // Safe due to above checks
+    let editable_port_value = cached_editable_port_value.get_mut(port_id).unwrap(); // Safe due to above checks
 
     let editable_value_was_changed = match editable_port_value {
         EditablePortValue::None => false,
@@ -272,7 +268,7 @@ pub fn show(
                 .id(egui::Id::new((
                     graph_viewport_title,
                     "port_edit",
-                    port.node_key,
+                    port.node_id,
                     port_index,
                 )))
                 .font(egui::FontId::proportional(35.0))
@@ -290,7 +286,7 @@ pub fn show(
                 (
                     graph_viewport_title,
                     "port_checkbox",
-                    port.node_key,
+                    port.node_id,
                     port_index,
                 ),
                 |ui| ui.put(rect, egui::Checkbox::without_text(toggle)).changed(),
@@ -309,7 +305,7 @@ pub fn show(
                 (
                     graph_viewport_title,
                     "port_two_box",
-                    port.node_key,
+                    port.node_id,
                     port_index,
                 ),
                 |ui| {
@@ -318,7 +314,7 @@ pub fn show(
                             .id(egui::Id::new((
                                 graph_viewport_title,
                                 "port_edit_x",
-                                port.node_key,
+                                port.node_id,
                                 port_index,
                             )))
                             .font(egui::FontId::proportional(35.0));
@@ -333,7 +329,7 @@ pub fn show(
                             .id(egui::Id::new((
                                 graph_viewport_title,
                                 "port_edit_y",
-                                port.node_key,
+                                port.node_id,
                                 port_index,
                             )))
                             .font(egui::FontId::proportional(35.0));
@@ -355,9 +351,8 @@ pub fn show(
     };
 
     if editable_value_was_changed {
-        graph_viewport_action.push_back(GraphViewportAction::PortEditWasChanged {
-            port_key: *port_key,
-        });
+        graph_viewport_action
+            .push_back(GraphViewportAction::PortEditWasChanged { port_id: *port_id });
     }
 
     // let edit_width = match port.edit
@@ -452,13 +447,13 @@ fn attempt_to_parse_two_box(text1: &str, text2: &str) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use empower_engine::node_graph::port::PortDefinition;
+    use empower_engine::node_graph::{NodeId, port::PortDefinition};
 
     #[test]
     fn editable_port_value_uses_port_default_and_handles_mixed_types_without_panicking() {
         let wait_port = Port::new(
-            1,
-            1,
+            PortId::from_raw(1),
+            NodeId::from_raw(1),
             PortDefinition::new_input_data_port(
                 "seconds".to_string(),
                 vec![ValueType::single(BaseType::Float)],
@@ -471,8 +466,8 @@ mod tests {
         }
 
         let mut text_port = Port::new(
-            2,
-            1,
+            PortId::from_raw(2),
+            NodeId::from_raw(1),
             PortDefinition::new_input_data_port(
                 "value".to_string(),
                 vec![
@@ -521,16 +516,16 @@ mod tests {
     #[test]
     fn classify_port_highlight_distinguishes_source_compatible_and_incompatible_ports() {
         let image_output = Port::new(
-            1,
-            10,
+            PortId::from_raw(1),
+            NodeId::from_raw(10),
             PortDefinition::new_output_data_port(
                 "image".to_string(),
                 vec![ValueType::single(BaseType::Image)],
             ),
         );
         let visualize_input = Port::new(
-            2,
-            20,
+            PortId::from_raw(2),
+            NodeId::from_raw(20),
             PortDefinition::new_input_data_port(
                 "value".to_string(),
                 vec![
@@ -541,8 +536,8 @@ mod tests {
             ),
         );
         let print_input = Port::new(
-            3,
-            30,
+            PortId::from_raw(3),
+            NodeId::from_raw(30),
             PortDefinition::new_input_data_port(
                 "value".to_string(),
                 vec![
@@ -552,24 +547,24 @@ mod tests {
             ),
         );
         let same_node_input = Port::new(
-            4,
-            10,
+            PortId::from_raw(4),
+            NodeId::from_raw(10),
             PortDefinition::new_input_data_port(
                 "same".to_string(),
                 vec![ValueType::single(BaseType::Image)],
             ),
         );
         let other_image_output = Port::new(
-            5,
-            40,
+            PortId::from_raw(5),
+            NodeId::from_raw(40),
             PortDefinition::new_output_data_port(
                 "other".to_string(),
                 vec![ValueType::single(BaseType::Image)],
             ),
         );
         let integer_list_output = Port::new(
-            6,
-            50,
+            PortId::from_raw(6),
+            NodeId::from_raw(50),
             PortDefinition::new_output_data_port(
                 "list".to_string(),
                 vec![ValueType::list(BaseType::Integer)],

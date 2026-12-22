@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use crate::docking_space::viewport::graph_viewport::EditablePortValue;
-use empower_engine::node_graph::{NodeAddress, NodeGraphKey};
+use empower_engine::node_graph::{NodeAddress, PortId};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RuntimeNodeError {
@@ -17,8 +17,8 @@ pub enum TerminalEntry {
 
 #[derive(Clone, Default)]
 pub struct SessionCache {
-    pub cached_port_positions: HashMap<NodeGraphKey, egui::Pos2>,
-    pub cached_editable_port_value: HashMap<NodeGraphKey, EditablePortValue>,
+    pub cached_port_positions: HashMap<PortId, egui::Pos2>,
+    pub cached_editable_port_value: HashMap<PortId, EditablePortValue>,
     pub instruction_highlighted_nodes: Option<NodeAddress>,
     pub debug_highlighted_nodes: Vec<NodeAddress>,
     pub runtime_error: Option<RuntimeNodeError>,

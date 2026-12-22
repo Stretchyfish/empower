@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use empower_engine::{
     assets::{AssetId, AssetKind, AssetMeta},
-    node_graph::{NodeGraph, NodeGraphKey, VariableDefinition, VariableId},
+    node_graph::{NodeGraph, PortId, VariableDefinition, VariableId},
     value::{BaseType, ContainerKind, Value, ValueType},
 };
 
@@ -29,7 +29,7 @@ pub struct VariablesMenu {
 #[derive(Default)]
 pub struct VariablesMenuChange {
     pub modified_graph: bool,
-    pub stale_port_keys: Vec<NodeGraphKey>,
+    pub stale_port_ids: Vec<PortId>,
     pub pointer_over_ui: bool,
 }
 
@@ -232,7 +232,7 @@ impl VariablesMenu {
 
         if let Some(variable_id) = variable_to_remove {
             let stale_ports = node_graph.remove_local_variable(variable_id);
-            change.stale_port_keys.extend(stale_ports);
+            change.stale_port_ids.extend(stale_ports);
             change.modified_graph = true;
         }
 
@@ -380,7 +380,7 @@ fn show_variable_row(
                     if updated_type != variable.value_type {
                         let stale_ports =
                             node_graph.set_local_variable_type(variable.id, updated_type);
-                        change.stale_port_keys.extend(stale_ports);
+                        change.stale_port_ids.extend(stale_ports);
                         change.modified_graph = true;
                     }
                 },

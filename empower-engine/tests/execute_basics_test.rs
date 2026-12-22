@@ -20,13 +20,13 @@ fn print_executed_test() {
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
 
-        let start_node_handle = entry_node_graph.get_node_handle(entry_node_graph.start_node_key);
+        let start_node_handle = entry_node_graph.get_node_handle(entry_node_graph.start_node_id);
         let print_node_handle = entry_node_graph.add_node(PrintNode, None);
 
         // @TODO, check the results
         let _ = entry_node_graph.add_connection(
-            &start_node_handle.output_port_keys[0],
-            &print_node_handle.input_port_keys[0],
+            &start_node_handle.output_port_ids[0],
+            &print_node_handle.input_port_ids[0],
         );
     }
 
@@ -63,18 +63,18 @@ fn read_json_asset_and_print_unsaved_text() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let read = graph.add_node(ReadFileNode::asset(Some(asset_id)), None);
         let print = graph.add_node(PrintNode, None);
 
         graph
-            .add_connection(&start.output_port_keys[0], &read.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &read.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&read.output_port_keys[0], &print.input_port_keys[0])
+            .add_connection(&read.output_port_ids[0], &print.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&read.output_port_keys[1], &print.input_port_keys[1])
+            .add_connection(&read.output_port_ids[1], &print.input_port_ids[1])
             .unwrap();
     }
 
@@ -102,7 +102,7 @@ fn read_global_file_and_print_text() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let read = graph.add_node(
             ReadFileNode::global_path(path.to_string_lossy().to_string()),
             None,
@@ -110,13 +110,13 @@ fn read_global_file_and_print_text() {
         let print = graph.add_node(PrintNode, None);
 
         graph
-            .add_connection(&start.output_port_keys[0], &read.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &read.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&read.output_port_keys[0], &print.input_port_keys[0])
+            .add_connection(&read.output_port_ids[0], &print.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&read.output_port_keys[1], &print.input_port_keys[1])
+            .add_connection(&read.output_port_ids[1], &print.input_port_ids[1])
             .unwrap();
     }
 
@@ -144,7 +144,7 @@ fn read_relative_file_and_print_text() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let read = graph.add_node(
             ReadFileNode::relative_path("tests/fixtures/read_file.txt".to_string()),
             None,
@@ -152,13 +152,13 @@ fn read_relative_file_and_print_text() {
         let print = graph.add_node(PrintNode, None);
 
         graph
-            .add_connection(&start.output_port_keys[0], &read.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &read.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&read.output_port_keys[0], &print.input_port_keys[0])
+            .add_connection(&read.output_port_ids[0], &print.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&read.output_port_keys[1], &print.input_port_keys[1])
+            .add_connection(&read.output_port_ids[1], &print.input_port_ids[1])
             .unwrap();
     }
 
@@ -183,13 +183,13 @@ fn relative_file_requires_saved_project() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let read = graph.add_node(
             ReadFileNode::relative_path("tests/fixtures/read_file.txt".to_string()),
             None,
         );
         graph
-            .add_connection(&start.output_port_keys[0], &read.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &read.input_port_ids[0])
             .unwrap();
     }
 
@@ -210,31 +210,31 @@ fn true_branch_executed_test() {
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
 
-        let start_node_handle = entry_node_graph.get_node_handle(entry_node_graph.start_node_key);
+        let start_node_handle = entry_node_graph.get_node_handle(entry_node_graph.start_node_id);
         let branch_node_handle = entry_node_graph.add_node(BranchNode, None);
         let print_node_1_handle = entry_node_graph.add_node(PrintNode, None);
         let print_node_2_handle = entry_node_graph.add_node(PrintNode, None);
 
         // @TODO, check the results
         let _ = entry_node_graph.add_connection(
-            &start_node_handle.output_port_keys[0],
-            &branch_node_handle.input_port_keys[0],
+            &start_node_handle.output_port_ids[0],
+            &branch_node_handle.input_port_ids[0],
         );
         let _ = entry_node_graph.add_connection(
-            &branch_node_handle.output_port_keys[0],
-            &print_node_1_handle.input_port_keys[0],
+            &branch_node_handle.output_port_ids[0],
+            &print_node_1_handle.input_port_ids[0],
         );
         let _ = entry_node_graph.add_connection(
-            &branch_node_handle.output_port_keys[1],
-            &print_node_2_handle.input_port_keys[0],
+            &branch_node_handle.output_port_ids[1],
+            &print_node_2_handle.input_port_ids[0],
         );
 
         let _ = entry_node_graph
-            .set_port_value(branch_node_handle.input_port_keys[1], Value::Bool(true));
+            .set_port_value(branch_node_handle.input_port_ids[1], Value::Bool(true));
         let _ = entry_node_graph
-            .set_port_value(print_node_1_handle.input_port_keys[1], Value::Integer(1));
+            .set_port_value(print_node_1_handle.input_port_ids[1], Value::Integer(1));
         let _ = entry_node_graph
-            .set_port_value(print_node_2_handle.input_port_keys[1], Value::Integer(2));
+            .set_port_value(print_node_2_handle.input_port_ids[1], Value::Integer(2));
     }
 
     let compile_result = compile(&mut project, &CompileSettings::new()).unwrap();
@@ -264,31 +264,31 @@ fn false_branch_executed_test() {
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
 
-        let start_node_handle = entry_node_graph.get_node_handle(entry_node_graph.start_node_key);
+        let start_node_handle = entry_node_graph.get_node_handle(entry_node_graph.start_node_id);
         let branch_node_handle = entry_node_graph.add_node(BranchNode, None);
         let print_node_1_handle = entry_node_graph.add_node(PrintNode, None);
         let print_node_2_handle = entry_node_graph.add_node(PrintNode, None);
 
         // @TODO, check the results
         let _ = entry_node_graph.add_connection(
-            &start_node_handle.output_port_keys[0],
-            &branch_node_handle.input_port_keys[0],
+            &start_node_handle.output_port_ids[0],
+            &branch_node_handle.input_port_ids[0],
         );
         let _ = entry_node_graph.add_connection(
-            &branch_node_handle.output_port_keys[0],
-            &print_node_1_handle.input_port_keys[0],
+            &branch_node_handle.output_port_ids[0],
+            &print_node_1_handle.input_port_ids[0],
         );
         let _ = entry_node_graph.add_connection(
-            &branch_node_handle.output_port_keys[1],
-            &print_node_2_handle.input_port_keys[0],
+            &branch_node_handle.output_port_ids[1],
+            &print_node_2_handle.input_port_ids[0],
         );
 
         let _ = entry_node_graph
-            .set_port_value(branch_node_handle.input_port_keys[1], Value::Bool(false));
+            .set_port_value(branch_node_handle.input_port_ids[1], Value::Bool(false));
         let _ = entry_node_graph
-            .set_port_value(print_node_1_handle.input_port_keys[1], Value::Integer(1));
+            .set_port_value(print_node_1_handle.input_port_ids[1], Value::Integer(1));
         let _ = entry_node_graph
-            .set_port_value(print_node_2_handle.input_port_keys[1], Value::Integer(2));
+            .set_port_value(print_node_2_handle.input_port_ids[1], Value::Integer(2));
     }
 
     let compile_result = compile(&mut project, &CompileSettings::new()).unwrap();
@@ -317,18 +317,18 @@ fn forever_loop_execution_test() {
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
 
-        let start_node_handle = entry_node_graph.get_node_handle(entry_node_graph.start_node_key);
+        let start_node_handle = entry_node_graph.get_node_handle(entry_node_graph.start_node_id);
         let loop_node_handle = entry_node_graph.add_node(LoopNode::forever(), None);
         let print_node_handle = entry_node_graph.add_node(PrintNode, None);
 
         // @TODO, check the results
         let _ = entry_node_graph.add_connection(
-            &start_node_handle.output_port_keys[0],
-            &loop_node_handle.input_port_keys[0],
+            &start_node_handle.output_port_ids[0],
+            &loop_node_handle.input_port_ids[0],
         );
         let _ = entry_node_graph.add_connection(
-            &loop_node_handle.output_port_keys[0],
-            &print_node_handle.input_port_keys[0],
+            &loop_node_handle.output_port_ids[0],
+            &print_node_handle.input_port_ids[0],
         );
     }
 
@@ -369,22 +369,22 @@ fn ranged_loop_execution_test() {
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
 
-        let start_node_handle = entry_node_graph.get_node_handle(entry_node_graph.start_node_key);
+        let start_node_handle = entry_node_graph.get_node_handle(entry_node_graph.start_node_id);
         let loop_node_handle = entry_node_graph.add_node(LoopNode::ranged(), None);
         let print_node_handle = entry_node_graph.add_node(PrintNode, None);
 
         // @TODO, check the results
         let _ = entry_node_graph.add_connection(
-            &start_node_handle.output_port_keys[0],
-            &loop_node_handle.input_port_keys[0],
+            &start_node_handle.output_port_ids[0],
+            &loop_node_handle.input_port_ids[0],
         );
         let _ = entry_node_graph.add_connection(
-            &loop_node_handle.output_port_keys[0],
-            &print_node_handle.input_port_keys[0],
+            &loop_node_handle.output_port_ids[0],
+            &print_node_handle.input_port_ids[0],
         );
         let _ = entry_node_graph.add_connection(
-            &loop_node_handle.output_port_keys[2],
-            &print_node_handle.input_port_keys[1],
+            &loop_node_handle.output_port_ids[2],
+            &print_node_handle.input_port_ids[1],
         );
     }
 
@@ -431,10 +431,10 @@ fn sub_graph_execution_test() {
                 .unwrap();
             let print_node_handle = function_graph.add_node(PrintNode, None);
 
-            let start_node_handle = function_graph.get_node_handle(function_graph.start_node_key);
+            let start_node_handle = function_graph.get_node_handle(function_graph.start_node_id);
             let _ = function_graph.add_connection(
-                &start_node_handle.output_port_keys[0],
-                &print_node_handle.input_port_keys[0],
+                &start_node_handle.output_port_ids[0],
+                &print_node_handle.input_port_ids[0],
             );
 
             SubGraphNode::from(function_graph_id, function_graph)
@@ -445,13 +445,13 @@ fn sub_graph_execution_test() {
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
 
-        let start_node_handle = entry_node_graph.get_node_handle(entry_node_graph.start_node_key);
+        let start_node_handle = entry_node_graph.get_node_handle(entry_node_graph.start_node_id);
         let subgraph_node_handle = entry_node_graph.add_node(subgraph_node, None);
 
         // @TODO, check the results
         let _ = entry_node_graph.add_connection(
-            &start_node_handle.output_port_keys[0],
-            &subgraph_node_handle.input_port_keys[0],
+            &start_node_handle.output_port_ids[0],
+            &subgraph_node_handle.input_port_ids[0],
         );
     }
 
@@ -479,23 +479,23 @@ fn number_node_executes_integer_and_float_values() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let int_node = graph.add_node(NumberNode::from_raw("40"), None);
         let float_node = graph.add_node(NumberNode::from_raw("2.5"), None);
         let formula = graph.add_node(FormulaNode::from_expression("a + b"), None);
         let print = graph.add_node(PrintNode, None);
 
         graph
-            .add_connection(&start.output_port_keys[0], &print.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &print.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&int_node.output_port_keys[0], &formula.input_port_keys[0])
+            .add_connection(&int_node.output_port_ids[0], &formula.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&float_node.output_port_keys[0], &formula.input_port_keys[1])
+            .add_connection(&float_node.output_port_ids[0], &formula.input_port_ids[1])
             .unwrap();
         graph
-            .add_connection(&formula.output_port_keys[0], &print.input_port_keys[1])
+            .add_connection(&formula.output_port_ids[0], &print.input_port_ids[1])
             .unwrap();
     }
 
@@ -520,15 +520,15 @@ fn text_node_executes_and_prints_value() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let text_node = graph.add_node(TextNode::from_text("hello empower"), None);
         let print = graph.add_node(PrintNode, None);
 
         graph
-            .add_connection(&start.output_port_keys[0], &print.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &print.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&text_node.output_port_keys[0], &print.input_port_keys[1])
+            .add_connection(&text_node.output_port_ids[0], &print.input_port_ids[1])
             .unwrap();
     }
 

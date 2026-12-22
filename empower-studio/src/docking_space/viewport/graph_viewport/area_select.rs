@@ -1,12 +1,12 @@
 use std::collections::HashSet;
 
-use empower_engine::node_graph::NodeGraphKey;
+use empower_engine::node_graph::NodeId;
 
 #[derive(Clone, Debug)]
 pub struct AreaSelect {
     pub start_point: egui::Pos2,
     pub rect: egui::Rect,
-    pub nodes_inside_rect: HashSet<NodeGraphKey>, // @TODO, change this to public once graph viewport is updated
+    pub nodes_inside_rect: HashSet<NodeId>, // @TODO, change this to public once graph viewport is updated
 }
 
 impl AreaSelect {
@@ -33,30 +33,30 @@ impl AreaSelect {
     // @TODO, maybe find a better name?
     pub fn check_if_node_is_inside_area_select_and_add_if_it_is(
         &mut self,
-        node_key: &NodeGraphKey,
+        node_id: &NodeId,
         node_rect: &egui::Rect,
     ) {
         if self.rect.intersect(*node_rect).is_positive() {
-            self.add_node_to_nodes_inside_of_rect(node_key);
+            self.add_node_to_nodes_inside_of_rect(node_id);
             return;
         }
 
-        self.remove_node_from_inside_of_rect(node_key);
+        self.remove_node_from_inside_of_rect(node_id);
     }
 
-    fn add_node_to_nodes_inside_of_rect(&mut self, node_key: &NodeGraphKey) {
-        if self.nodes_inside_rect.contains(node_key) {
+    fn add_node_to_nodes_inside_of_rect(&mut self, node_id: &NodeId) {
+        if self.nodes_inside_rect.contains(node_id) {
             return;
         }
 
-        self.nodes_inside_rect.insert(*node_key);
+        self.nodes_inside_rect.insert(*node_id);
     }
 
-    fn remove_node_from_inside_of_rect(&mut self, node_key: &NodeGraphKey) {
-        if !self.nodes_inside_rect.contains(node_key) {
+    fn remove_node_from_inside_of_rect(&mut self, node_id: &NodeId) {
+        if !self.nodes_inside_rect.contains(node_id) {
             return;
         }
 
-        self.nodes_inside_rect.retain(|x| x != node_key); // Removes all elements with this value
+        self.nodes_inside_rect.retain(|x| x != node_id); // Removes all elements with this value
     }
 }

@@ -26,22 +26,22 @@ fn formula_node_evaluates_mixed_float_and_int_inputs() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let formula = graph.add_node(FormulaNode::from_expression("a * 2 + b"), None);
         let print = graph.add_node(PrintNode, None);
 
         graph
-            .set_port_value(formula.input_port_keys[0], Value::Integer(3))
+            .set_port_value(formula.input_port_ids[0], Value::Integer(3))
             .unwrap();
         graph
-            .set_port_value(formula.input_port_keys[1], Value::Float(1.5))
+            .set_port_value(formula.input_port_ids[1], Value::Float(1.5))
             .unwrap();
 
         graph
-            .add_connection(&start.output_port_keys[0], &print.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &print.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&formula.output_port_keys[0], &print.input_port_keys[1])
+            .add_connection(&formula.output_port_ids[0], &print.input_port_ids[1])
             .unwrap();
     }
 
@@ -56,23 +56,23 @@ fn formula_node_with_multiple_wired_upstream_nodes() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let left = graph.add_node(FormulaNode::from_expression("2 + 3"), None);
         let right = graph.add_node(FormulaNode::from_expression("4 * 5"), None);
         let combined = graph.add_node(FormulaNode::from_expression("x + y"), None);
         let print = graph.add_node(PrintNode, None);
 
         graph
-            .add_connection(&left.output_port_keys[0], &combined.input_port_keys[0])
+            .add_connection(&left.output_port_ids[0], &combined.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&right.output_port_keys[0], &combined.input_port_keys[1])
+            .add_connection(&right.output_port_ids[0], &combined.input_port_ids[1])
             .unwrap();
         graph
-            .add_connection(&start.output_port_keys[0], &print.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &print.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&combined.output_port_keys[0], &print.input_port_keys[1])
+            .add_connection(&combined.output_port_ids[0], &print.input_port_ids[1])
             .unwrap();
     }
 
@@ -87,32 +87,32 @@ fn formula_node_evaluates_inside_ranged_loop() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let loop_node = graph.add_node(LoopNode::ranged(), None);
         let formula = graph.add_node(FormulaNode::from_expression("x * 2 + 1"), None);
         let print = graph.add_node(PrintNode, None);
 
         graph
-            .set_port_value(loop_node.input_port_keys[1], Value::Integer(0))
+            .set_port_value(loop_node.input_port_ids[1], Value::Integer(0))
             .unwrap();
         graph
-            .set_port_value(loop_node.input_port_keys[2], Value::Integer(1))
+            .set_port_value(loop_node.input_port_ids[2], Value::Integer(1))
             .unwrap();
         graph
-            .set_port_value(loop_node.input_port_keys[3], Value::Integer(3))
+            .set_port_value(loop_node.input_port_ids[3], Value::Integer(3))
             .unwrap();
 
         graph
-            .add_connection(&start.output_port_keys[0], &loop_node.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &loop_node.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&loop_node.output_port_keys[0], &print.input_port_keys[0])
+            .add_connection(&loop_node.output_port_ids[0], &print.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&loop_node.output_port_keys[2], &formula.input_port_keys[0])
+            .add_connection(&loop_node.output_port_ids[2], &formula.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&formula.output_port_keys[0], &print.input_port_keys[1])
+            .add_connection(&formula.output_port_ids[0], &print.input_port_ids[1])
             .unwrap();
     }
 
@@ -127,15 +127,15 @@ fn formula_node_syntax_error_fails_compilation() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let formula = graph.add_node(FormulaNode::from_expression("1 + * 2"), None);
         let print = graph.add_node(PrintNode, None);
 
         graph
-            .add_connection(&start.output_port_keys[0], &print.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &print.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&formula.output_port_keys[0], &print.input_port_keys[1])
+            .add_connection(&formula.output_port_ids[0], &print.input_port_ids[1])
             .unwrap();
     }
 
@@ -150,22 +150,22 @@ fn cyclic_formula_data_dependency_fails_compilation() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let first = graph.add_node(FormulaNode::from_expression("a + 1"), None);
         let second = graph.add_node(FormulaNode::from_expression("b + 1"), None);
         let print = graph.add_node(PrintNode, None);
 
         graph
-            .add_connection(&first.output_port_keys[0], &second.input_port_keys[0])
+            .add_connection(&first.output_port_ids[0], &second.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&second.output_port_keys[0], &first.input_port_keys[0])
+            .add_connection(&second.output_port_ids[0], &first.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&start.output_port_keys[0], &print.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &print.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&first.output_port_keys[0], &print.input_port_keys[1])
+            .add_connection(&first.output_port_ids[0], &print.input_port_ids[1])
             .unwrap();
     }
 
@@ -182,17 +182,17 @@ fn refreshing_formula_node_preserves_matching_variable_ports_and_handles_incompl
 
     let source = graph.add_node(FormulaNode::from_expression("10"), None);
     let formula = graph.add_node(FormulaNode::from_expression("a + b"), None);
-    let port_a = formula.input_port_keys[0];
-    let port_b = formula.input_port_keys[1];
+    let port_a = formula.input_port_ids[0];
+    let port_b = formula.input_port_ids[1];
 
     graph
-        .add_connection(&source.output_port_keys[0], &port_b)
+        .add_connection(&source.output_port_ids[0], &port_b)
         .unwrap();
     graph.set_port_value(port_a, Value::Float(42.0)).unwrap();
 
     // Mid-keystroke invalid expression keeps existing ports and wires intact.
     {
-        let node = graph.nodes.get_mut(&formula.node_key).unwrap();
+        let node = graph.nodes.get_mut(&formula.node_id).unwrap();
         let formula_kind = node
             .kind
             .as_any_mut()
@@ -200,19 +200,19 @@ fn refreshing_formula_node_preserves_matching_variable_ports_and_handles_incompl
             .unwrap();
         formula_kind.expression = "a + b * ".to_string();
     }
-    graph.refresh_node(&formula.node_key);
+    graph.refresh_node(&formula.node_id);
     assert_eq!(
-        graph.nodes.get(&formula.node_key).unwrap().input_port_keys,
+        graph.nodes.get(&formula.node_id).unwrap().input_port_ids,
         vec![port_a, port_b]
     );
     assert_eq!(
         graph.connections_in.get(&port_b),
-        Some(&source.output_port_keys[0])
+        Some(&source.output_port_ids[0])
     );
 
-    // Changing `a + b` -> `b + c` preserves `b`'s key and connection, removes `a`, and adds `c`.
+    // Changing `a + b` -> `b + c` preserves `b`'s ID and connection, removes `a`, and adds `c`.
     {
-        let node = graph.nodes.get_mut(&formula.node_key).unwrap();
+        let node = graph.nodes.get_mut(&formula.node_id).unwrap();
         let formula_kind = node
             .kind
             .as_any_mut()
@@ -220,9 +220,9 @@ fn refreshing_formula_node_preserves_matching_variable_ports_and_handles_incompl
             .unwrap();
         formula_kind.expression = "b + c".to_string();
     }
-    graph.refresh_node(&formula.node_key);
+    graph.refresh_node(&formula.node_id);
 
-    let updated_inputs = &graph.nodes.get(&formula.node_key).unwrap().input_port_keys;
+    let updated_inputs = &graph.nodes.get(&formula.node_id).unwrap().input_port_ids;
     assert_eq!(updated_inputs.len(), 2);
     assert_eq!(updated_inputs[0], port_b);
     assert_eq!(graph.ports.get(&updated_inputs[0]).unwrap().name, "b");
@@ -230,7 +230,7 @@ fn refreshing_formula_node_preserves_matching_variable_ports_and_handles_incompl
     assert!(!graph.ports.contains_key(&port_a));
     assert_eq!(
         graph.connections_in.get(&port_b),
-        Some(&source.output_port_keys[0])
+        Some(&source.output_port_ids[0])
     );
 }
 
@@ -242,15 +242,15 @@ fn formula_program_roundtrips_through_json() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let formula = graph.add_node(FormulaNode::from_expression("sqrt(16) + 2 ^ 3"), None);
         let print = graph.add_node(PrintNode, None);
 
         graph
-            .add_connection(&start.output_port_keys[0], &print.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &print.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&formula.output_port_keys[0], &print.input_port_keys[1])
+            .add_connection(&formula.output_port_ids[0], &print.input_port_ids[1])
             .unwrap();
     }
 
@@ -280,17 +280,17 @@ fn formula_node_switches_between_expression_and_math_function_modes() {
     let formula = graph.add_node(FormulaNode::from_expression("sin(x) + freq"), None);
     let visualize = graph.add_node(VisualizeNode, None);
 
-    let x_port = formula.input_port_keys[0];
-    let freq_port = formula.input_port_keys[1];
-    let result_port = formula.output_port_keys[0];
+    let x_port = formula.input_port_ids[0];
+    let freq_port = formula.input_port_ids[1];
+    let result_port = formula.output_port_ids[0];
 
     graph
-        .add_connection(&frequency_source.output_port_keys[0], &freq_port)
+        .add_connection(&frequency_source.output_port_ids[0], &freq_port)
         .unwrap();
 
     // Switch to function mode: x becomes parameter (removed as port), freq stays connected, output becomes `f: MathFunction`.
     {
-        let node = graph.nodes.get_mut(&formula.node_key).unwrap();
+        let node = graph.nodes.get_mut(&formula.node_id).unwrap();
         let formula_kind = node
             .kind
             .as_any_mut()
@@ -298,17 +298,17 @@ fn formula_node_switches_between_expression_and_math_function_modes() {
             .unwrap();
         formula_kind.expression = "f(x) = sin(x) + freq".to_string();
     }
-    graph.refresh_node(&formula.node_key);
+    graph.refresh_node(&formula.node_id);
 
-    let updated_node = graph.nodes.get(&formula.node_key).unwrap();
-    assert_eq!(updated_node.input_port_keys, vec![freq_port]);
+    let updated_node = graph.nodes.get(&formula.node_id).unwrap();
+    assert_eq!(updated_node.input_port_ids, vec![freq_port]);
     assert!(!graph.ports.contains_key(&x_port));
     assert_eq!(
         graph.connections_in.get(&freq_port),
-        Some(&frequency_source.output_port_keys[0])
+        Some(&frequency_source.output_port_ids[0])
     );
 
-    let function_output_port = updated_node.output_port_keys[0];
+    let function_output_port = updated_node.output_port_ids[0];
     assert_ne!(function_output_port, result_port);
     assert_eq!(graph.ports.get(&function_output_port).unwrap().name, "f");
     assert_eq!(
@@ -323,7 +323,7 @@ fn formula_node_switches_between_expression_and_math_function_modes() {
 
     // Function output connects directly into VisualizeNode.
     graph
-        .add_connection(&function_output_port, &visualize.input_port_keys[1])
+        .add_connection(&function_output_port, &visualize.input_port_ids[1])
         .unwrap();
 }
 
@@ -335,7 +335,7 @@ fn math_function_compiles_with_captured_inputs_and_roundtrips_json() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let freq = graph.add_node(FormulaNode::from_expression("2.0"), None);
         let wave = graph.add_node(
             FormulaNode::from_expression("wave(x) = sin(x * freq) * amp"),
@@ -344,16 +344,16 @@ fn math_function_compiles_with_captured_inputs_and_roundtrips_json() {
         let print = graph.add_node(PrintNode, None);
 
         graph
-            .set_port_value(wave.input_port_keys[1], Value::Float(3.0))
+            .set_port_value(wave.input_port_ids[1], Value::Float(3.0))
             .unwrap();
         graph
-            .add_connection(&freq.output_port_keys[0], &wave.input_port_keys[0])
+            .add_connection(&freq.output_port_ids[0], &wave.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&start.output_port_keys[0], &print.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &print.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&wave.output_port_keys[0], &print.input_port_keys[1])
+            .add_connection(&wave.output_port_ids[0], &print.input_port_ids[1])
             .unwrap();
     }
 
@@ -379,15 +379,15 @@ fn show_math_graph_rejects_multi_parameter_function() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let surface = graph.add_node(FormulaNode::from_expression("f(x, y) = x + y"), None);
         let visualize = graph.add_node(VisualizeNode, None);
 
         graph
-            .add_connection(&start.output_port_keys[0], &visualize.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &visualize.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&surface.output_port_keys[0], &visualize.input_port_keys[1])
+            .add_connection(&surface.output_port_ids[0], &visualize.input_port_ids[1])
             .unwrap();
     }
 
@@ -422,32 +422,32 @@ fn refresh_node_disconnects_incompatible_connections_in_place() {
     let visualize = graph.add_node(VisualizeNode, None);
     let print = graph.add_node(PrintNode, None);
 
-    let output_port = formula.output_port_keys[0];
+    let output_port = formula.output_port_ids[0];
     graph
-        .add_connection(&output_port, &visualize.input_port_keys[1])
+        .add_connection(&output_port, &visualize.input_port_ids[1])
         .unwrap();
     graph
-        .add_connection(&output_port, &print.input_port_keys[1])
+        .add_connection(&output_port, &print.input_port_ids[1])
         .unwrap();
 
     {
-        let node = graph.nodes.get_mut(&formula.node_key).unwrap();
+        let node = graph.nodes.get_mut(&formula.node_id).unwrap();
         node.kind
             .as_any_mut()
             .downcast_mut::<FormulaNode>()
             .unwrap()
             .set_expression("sin(x)");
     }
-    graph.refresh_node(&formula.node_key);
+    graph.refresh_node(&formula.node_id);
 
     // VisualizeNode does not accept Float so its connection is removed; PrintNode still accepts Float.
     assert!(
         !graph
             .connections_in
-            .contains_key(&visualize.input_port_keys[1])
+            .contains_key(&visualize.input_port_ids[1])
     );
     assert_eq!(
-        graph.connections_in.get(&print.input_port_keys[1]),
+        graph.connections_in.get(&print.input_port_ids[1]),
         Some(&output_port)
     );
 
@@ -455,28 +455,28 @@ fn refresh_node_disconnects_incompatible_connections_in_place() {
     let float_source = graph.add_node(FormulaNode::from_expression("1.5"), None);
     let list = graph.add_node(ListNode::new(), None);
     {
-        let node = graph.nodes.get_mut(&list.node_key).unwrap();
+        let node = graph.nodes.get_mut(&list.node_id).unwrap();
         node.kind
             .as_any_mut()
             .downcast_mut::<ListNode>()
             .unwrap()
             .value_type = "float".to_string();
     }
-    graph.refresh_node(&list.node_key);
-    let list_first_input = graph.nodes.get(&list.node_key).unwrap().input_port_keys[0];
+    graph.refresh_node(&list.node_id);
+    let list_first_input = graph.nodes.get(&list.node_id).unwrap().input_port_ids[0];
     graph
-        .add_connection(&float_source.output_port_keys[0], &list_first_input)
+        .add_connection(&float_source.output_port_ids[0], &list_first_input)
         .unwrap();
 
     {
-        let node = graph.nodes.get_mut(&list.node_key).unwrap();
+        let node = graph.nodes.get_mut(&list.node_id).unwrap();
         node.kind
             .as_any_mut()
             .downcast_mut::<ListNode>()
             .unwrap()
             .value_type = "integer".to_string();
     }
-    graph.refresh_node(&list.node_key);
+    graph.refresh_node(&list.node_id);
     assert!(!graph.connections_in.contains_key(&list_first_input));
 }
 
@@ -489,7 +489,7 @@ fn formula_node_supports_diamond_dependencies_self_cycles_and_serialization() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let base = graph.add_node(FormulaNode::from_expression("3"), None);
         let left = graph.add_node(FormulaNode::from_expression("a * 2"), None);
         let right = graph.add_node(FormulaNode::from_expression("b + 4"), None);
@@ -497,22 +497,22 @@ fn formula_node_supports_diamond_dependencies_self_cycles_and_serialization() {
         let print = graph.add_node(PrintNode, None);
 
         graph
-            .add_connection(&base.output_port_keys[0], &left.input_port_keys[0])
+            .add_connection(&base.output_port_ids[0], &left.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&base.output_port_keys[0], &right.input_port_keys[0])
+            .add_connection(&base.output_port_ids[0], &right.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&left.output_port_keys[0], &combined.input_port_keys[0])
+            .add_connection(&left.output_port_ids[0], &combined.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&right.output_port_keys[0], &combined.input_port_keys[1])
+            .add_connection(&right.output_port_ids[0], &combined.input_port_ids[1])
             .unwrap();
         graph
-            .add_connection(&start.output_port_keys[0], &print.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &print.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&combined.output_port_keys[0], &print.input_port_keys[1])
+            .add_connection(&combined.output_port_ids[0], &print.input_port_ids[1])
             .unwrap();
     }
     assert_eq!(run_project_outputs(&mut project), vec!["13.0"]);
@@ -524,21 +524,18 @@ fn formula_node_supports_diamond_dependencies_self_cycles_and_serialization() {
             .assets
             .get_node_graph_mut(&self_cycle_project.entry_graph)
             .unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let loop_back = graph.add_node(FormulaNode::from_expression("a + 1"), None);
         let print = graph.add_node(PrintNode, None);
 
         graph
-            .add_connection(
-                &loop_back.output_port_keys[0],
-                &loop_back.input_port_keys[0],
-            )
+            .add_connection(&loop_back.output_port_ids[0], &loop_back.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&start.output_port_keys[0], &print.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &print.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&loop_back.output_port_keys[0], &print.input_port_keys[1])
+            .add_connection(&loop_back.output_port_ids[0], &print.input_port_ids[1])
             .unwrap();
     }
     assert!(compile(&mut self_cycle_project, &CompileSettings::new()).is_err());
@@ -551,13 +548,13 @@ fn formula_node_supports_diamond_dependencies_self_cycles_and_serialization() {
         .unwrap();
     let expression_node = graph.add_node(FormulaNode::from_expression("a + b"), None);
     let function_node = graph.add_node(FormulaNode::from_expression("f(x) = sin(x) * k"), None);
-    let copied_function_node = graph.create_node_copy(&function_node.node_key);
+    let copied_function_node = graph.create_node_copy(&function_node.node_id);
     assert_eq!(
         graph
             .nodes
             .get(&copied_function_node)
             .unwrap()
-            .output_port_keys
+            .output_port_ids
             .len(),
         1
     );
@@ -566,18 +563,18 @@ fn formula_node_supports_diamond_dependencies_self_cycles_and_serialization() {
     assert_eq!(
         restored
             .nodes
-            .get(&expression_node.node_key)
+            .get(&expression_node.node_id)
             .unwrap()
-            .input_port_keys
+            .input_port_ids
             .len(),
         2
     );
     assert_eq!(
         restored
             .nodes
-            .get(&function_node.node_key)
+            .get(&function_node.node_id)
             .unwrap()
-            .input_port_keys
+            .input_port_ids
             .len(),
         1
     );
@@ -591,32 +588,32 @@ fn loop_node_can_capture_counter_into_math_function() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let loop_node = graph.add_node(LoopNode::ranged(), None);
         let function = graph.add_node(FormulaNode::from_expression("f(x) = x + offset"), None);
         let print = graph.add_node(PrintNode, None);
 
         graph
-            .set_port_value(loop_node.input_port_keys[1], Value::Integer(0))
+            .set_port_value(loop_node.input_port_ids[1], Value::Integer(0))
             .unwrap();
         graph
-            .set_port_value(loop_node.input_port_keys[2], Value::Integer(1))
+            .set_port_value(loop_node.input_port_ids[2], Value::Integer(1))
             .unwrap();
         graph
-            .set_port_value(loop_node.input_port_keys[3], Value::Integer(2))
+            .set_port_value(loop_node.input_port_ids[3], Value::Integer(2))
             .unwrap();
 
         graph
-            .add_connection(&start.output_port_keys[0], &loop_node.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &loop_node.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&loop_node.output_port_keys[0], &print.input_port_keys[0])
+            .add_connection(&loop_node.output_port_ids[0], &print.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&loop_node.output_port_keys[2], &function.input_port_keys[0])
+            .add_connection(&loop_node.output_port_ids[2], &function.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&function.output_port_keys[0], &print.input_port_keys[1])
+            .add_connection(&function.output_port_ids[0], &print.input_port_ids[1])
             .unwrap();
     }
 

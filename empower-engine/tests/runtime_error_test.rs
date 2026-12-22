@@ -30,27 +30,27 @@ fn run_until_done(executor: &mut Executor) -> (Vec<String>, Option<RuntimeError>
 fn formula_division_by_zero_halts_and_traces_to_formula_node() {
     let mut project = Project::new();
     let entry_graph_id = project.entry_graph;
-    let formula_node_key;
+    let formula_node_id;
 
     {
         let graph = project.assets.get_node_graph_mut(&entry_graph_id).unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let formula = graph.add_node(FormulaNode::from_expression("a / b"), None);
         let print = graph.add_node(PrintNode, None);
-        formula_node_key = formula.node_key;
+        formula_node_id = formula.node_id;
 
         graph
-            .set_port_value(formula.input_port_keys[0], Value::Float(10.0))
+            .set_port_value(formula.input_port_ids[0], Value::Float(10.0))
             .unwrap();
         graph
-            .set_port_value(formula.input_port_keys[1], Value::Float(0.0))
+            .set_port_value(formula.input_port_ids[1], Value::Float(0.0))
             .unwrap();
 
         graph
-            .add_connection(&start.output_port_keys[0], &print.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &print.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&formula.output_port_keys[0], &print.input_port_keys[1])
+            .add_connection(&formula.output_port_ids[0], &print.input_port_ids[1])
             .unwrap();
     }
 
@@ -68,12 +68,12 @@ fn formula_division_by_zero_halts_and_traces_to_formula_node() {
     assert!(matches!(error.kind, RuntimeErrorKind::Math(_)));
     assert!(error.message.contains("Division by zero"));
 
-    let traced_node_key = meta
+    let traced_node_id = meta
         .trace
         .get(&error.graph_id)
         .and_then(|graph_trace| graph_trace.get(&error.instruction_address))
         .copied();
-    assert_eq!(traced_node_key, Some(formula_node_key));
+    assert_eq!(traced_node_id, Some(formula_node_id));
 }
 
 #[test]
@@ -84,33 +84,33 @@ fn loop_preserves_prior_outputs_before_runtime_error_halts_execution() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let loop_node = graph.add_node(LoopNode::ranged(), None);
         // Fails on iteration i == 2 (divisor becomes 0).
         let formula = graph.add_node(FormulaNode::from_expression("10 / (2 - i)"), None);
         let print = graph.add_node(PrintNode, None);
 
         graph
-            .set_port_value(loop_node.input_port_keys[1], Value::Integer(0))
+            .set_port_value(loop_node.input_port_ids[1], Value::Integer(0))
             .unwrap();
         graph
-            .set_port_value(loop_node.input_port_keys[2], Value::Integer(1))
+            .set_port_value(loop_node.input_port_ids[2], Value::Integer(1))
             .unwrap();
         graph
-            .set_port_value(loop_node.input_port_keys[3], Value::Integer(4))
+            .set_port_value(loop_node.input_port_ids[3], Value::Integer(4))
             .unwrap();
 
         graph
-            .add_connection(&start.output_port_keys[0], &loop_node.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &loop_node.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&loop_node.output_port_keys[0], &print.input_port_keys[0])
+            .add_connection(&loop_node.output_port_ids[0], &print.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&loop_node.output_port_keys[2], &formula.input_port_keys[0])
+            .add_connection(&loop_node.output_port_ids[2], &formula.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&formula.output_port_keys[0], &print.input_port_keys[1])
+            .add_connection(&formula.output_port_ids[0], &print.input_port_ids[1])
             .unwrap();
     }
 
@@ -132,19 +132,19 @@ fn loop_preserves_prior_outputs_before_runtime_error_halts_execution() {
 fn negative_wait_duration_returns_invalid_input_error() {
     let mut project = Project::new();
     let entry_graph_id = project.entry_graph;
-    let wait_node_key;
+    let wait_node_id;
 
     {
         let graph = project.assets.get_node_graph_mut(&entry_graph_id).unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let wait = graph.add_node(WaitNode, None);
-        wait_node_key = wait.node_key;
+        wait_node_id = wait.node_id;
 
         graph
-            .set_port_value(wait.input_port_keys[1], Value::Float(-1.5))
+            .set_port_value(wait.input_port_ids[1], Value::Float(-1.5))
             .unwrap();
         graph
-            .add_connection(&start.output_port_keys[0], &wait.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &wait.input_port_ids[0])
             .unwrap();
     }
 
@@ -157,12 +157,12 @@ fn negative_wait_duration_returns_invalid_input_error() {
     assert!(!executor.is_running());
     assert!(matches!(error.kind, RuntimeErrorKind::InvalidInput(_)));
 
-    let traced_node_key = meta
+    let traced_node_id = meta
         .trace
         .get(&error.graph_id)
         .and_then(|graph_trace| graph_trace.get(&error.instruction_address))
         .copied();
-    assert_eq!(traced_node_key, Some(wait_node_key));
+    assert_eq!(traced_node_id, Some(wait_node_id));
 }
 
 #[test]
@@ -172,19 +172,19 @@ fn read_missing_file_returns_file_io_runtime_error() {
 
     let mut project = Project::new();
     let entry_graph_id = project.entry_graph;
-    let read_node_key;
+    let read_node_id;
 
     {
         let graph = project.assets.get_node_graph_mut(&entry_graph_id).unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let read = graph.add_node(
             ReadFileNode::global_path(missing_path.to_string_lossy().to_string()),
             None,
         );
-        read_node_key = read.node_key;
+        read_node_id = read.node_id;
 
         graph
-            .add_connection(&start.output_port_keys[0], &read.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &read.input_port_ids[0])
             .unwrap();
     }
 
@@ -197,12 +197,12 @@ fn read_missing_file_returns_file_io_runtime_error() {
     assert!(!executor.is_running());
     assert!(matches!(error.kind, RuntimeErrorKind::FileIo(_)));
 
-    let traced_node_key = meta
+    let traced_node_id = meta
         .trace
         .get(&error.graph_id)
         .and_then(|graph_trace| graph_trace.get(&error.instruction_address))
         .copied();
-    assert_eq!(traced_node_key, Some(read_node_key));
+    assert_eq!(traced_node_id, Some(read_node_id));
 }
 
 #[test]
@@ -227,10 +227,10 @@ fn read_missing_json_asset_at_runtime_returns_missing_asset_error() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let read = graph.add_node(ReadFileNode::asset(Some(asset_id)), None);
         graph
-            .add_connection(&start.output_port_keys[0], &read.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &read.input_port_ids[0])
             .unwrap();
     }
 
@@ -253,20 +253,20 @@ fn subgraph_runtime_error_traces_to_subgraph_and_failing_node() {
         .assets
         .create_asset(None, AssetKind::NodeGraph, "failing_subgraph")
         .unwrap();
-    let failing_node_key;
+    let failing_node_id;
 
     let subgraph_node = {
         let subgraph = project.assets.get_node_graph_mut(&subgraph_id).unwrap();
-        let start = subgraph.get_node_handle(subgraph.start_node_key);
+        let start = subgraph.get_node_handle(subgraph.start_node_id);
         let formula = subgraph.add_node(FormulaNode::from_expression("sqrt(-4)"), None);
         let print = subgraph.add_node(PrintNode, None);
-        failing_node_key = formula.node_key;
+        failing_node_id = formula.node_id;
 
         subgraph
-            .add_connection(&start.output_port_keys[0], &print.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &print.input_port_ids[0])
             .unwrap();
         subgraph
-            .add_connection(&formula.output_port_keys[0], &print.input_port_keys[1])
+            .add_connection(&formula.output_port_ids[0], &print.input_port_ids[1])
             .unwrap();
 
         SubGraphNode::from(subgraph_id, subgraph)
@@ -277,10 +277,10 @@ fn subgraph_runtime_error_traces_to_subgraph_and_failing_node() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = entry_graph.get_node_handle(entry_graph.start_node_key);
+        let start = entry_graph.get_node_handle(entry_graph.start_node_id);
         let call = entry_graph.add_node(subgraph_node, None);
         entry_graph
-            .add_connection(&start.output_port_keys[0], &call.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &call.input_port_ids[0])
             .unwrap();
     }
 
@@ -294,12 +294,12 @@ fn subgraph_runtime_error_traces_to_subgraph_and_failing_node() {
     assert_eq!(error.graph_id, subgraph_id);
     assert!(matches!(error.kind, RuntimeErrorKind::Math(_)));
 
-    let traced_node_key = meta
+    let traced_node_id = meta
         .trace
         .get(&error.graph_id)
         .and_then(|graph_trace| graph_trace.get(&error.instruction_address))
         .copied();
-    assert_eq!(traced_node_key, Some(failing_node_key));
+    assert_eq!(traced_node_id, Some(failing_node_id));
 }
 
 #[test]
@@ -311,13 +311,13 @@ fn wait_rejects_nan_infinity_and_overflowing_durations() {
                 .assets
                 .get_node_graph_mut(&project.entry_graph)
                 .unwrap();
-            let start = graph.get_node_handle(graph.start_node_key);
+            let start = graph.get_node_handle(graph.start_node_id);
             let wait = graph.add_node(WaitNode, None);
             graph
-                .set_port_value(wait.input_port_keys[1], Value::Float(invalid_seconds))
+                .set_port_value(wait.input_port_ids[1], Value::Float(invalid_seconds))
                 .unwrap();
             graph
-                .add_connection(&start.output_port_keys[0], &wait.input_port_keys[0])
+                .add_connection(&start.output_port_ids[0], &wait.input_port_ids[0])
                 .unwrap();
         }
 
@@ -378,14 +378,14 @@ fn show_image_without_gui_returns_internal_runtime_error() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let image = graph.add_node(ImageNode::from(0), None);
         let visualize = graph.add_node(VisualizeNode, None);
         graph
-            .add_connection(&start.output_port_keys[0], &visualize.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &visualize.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&image.output_port_keys[0], &visualize.input_port_keys[1])
+            .add_connection(&image.output_port_ids[0], &visualize.input_port_ids[1])
             .unwrap();
     }
 

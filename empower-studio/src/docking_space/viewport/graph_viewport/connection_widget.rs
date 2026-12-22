@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use empower_engine::node_graph::{NodeGraph, NodeGraphKey, Port, port::PortDirection};
+use empower_engine::node_graph::{NodeGraph, Port, PortId, port::PortDirection};
 
 use super::{PortHighlight, classify_port_highlight, dim_color, get_port_color};
 
@@ -32,10 +32,10 @@ fn connection_curve(
 
 pub fn show(
     ui: &mut egui::Ui,
-    port_from: &NodeGraphKey,
-    port_to: &NodeGraphKey,
+    port_from: &PortId,
+    port_to: &PortId,
     node_graph: &NodeGraph,
-    cached_port_position: &HashMap<NodeGraphKey, egui::Pos2>,
+    cached_port_position: &HashMap<PortId, egui::Pos2>,
     developer_mode: &bool,
     active_drag_port: Option<&Port>,
 ) {
@@ -74,10 +74,10 @@ pub fn show(
 
 pub fn search_show(
     ui: &mut egui::Ui,
-    selected_port: &NodeGraphKey,
+    selected_port: &PortId,
     node_graph: &NodeGraph,
     mouse_scene_position: &egui::Pos2,
-    cached_port_position: &HashMap<NodeGraphKey, egui::Pos2>,
+    cached_port_position: &HashMap<PortId, egui::Pos2>,
 ) {
     if !cached_port_position.contains_key(selected_port) {
         return;
@@ -99,24 +99,32 @@ pub fn search_show(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use empower_engine::node_graph::port::PortDefinition;
+    use empower_engine::node_graph::{NodeId, port::PortDefinition};
     use empower_engine::value::{BaseType, ValueType};
 
     #[test]
     fn should_dim_connection_dims_wires_with_inactive_endpoints() {
-        let start_exec = Port::new(1, 10, PortDefinition::new_output_execution_port(""));
-        let print_exec = Port::new(2, 20, PortDefinition::new_input_execution_port(""));
+        let start_exec = Port::new(
+            PortId::from_raw(1),
+            NodeId::from_raw(10),
+            PortDefinition::new_output_execution_port(""),
+        );
+        let print_exec = Port::new(
+            PortId::from_raw(2),
+            NodeId::from_raw(20),
+            PortDefinition::new_input_execution_port(""),
+        );
         let formula_out = Port::new(
-            3,
-            30,
+            PortId::from_raw(3),
+            NodeId::from_raw(30),
             PortDefinition::new_output_data_port(
                 "f".to_string(),
                 vec![ValueType::single(BaseType::MathFunction)],
             ),
         );
         let print_value = Port::new(
-            4,
-            20,
+            PortId::from_raw(4),
+            NodeId::from_raw(20),
             PortDefinition::new_input_data_port(
                 "value".to_string(),
                 vec![
@@ -126,16 +134,16 @@ mod tests {
             ),
         );
         let image_out = Port::new(
-            5,
-            40,
+            PortId::from_raw(5),
+            NodeId::from_raw(40),
             PortDefinition::new_output_data_port(
                 "image".to_string(),
                 vec![ValueType::single(BaseType::Image)],
             ),
         );
         let visualize_value = Port::new(
-            6,
-            50,
+            PortId::from_raw(6),
+            NodeId::from_raw(50),
             PortDefinition::new_input_data_port(
                 "value".to_string(),
                 vec![

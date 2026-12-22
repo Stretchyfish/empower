@@ -74,30 +74,30 @@ mod tests {
             .artificial_delay = None;
 
         let entry_graph_id = app.studio_context.get_project().entry_graph;
-        let formula_node_key = {
+        let formula_node_id = {
             let graph = app
                 .studio_context
                 .get_project_mut()
                 .assets
                 .get_node_graph_mut(&entry_graph_id)
                 .unwrap();
-            let start = graph.get_node_handle(graph.start_node_key);
+            let start = graph.get_node_handle(graph.start_node_id);
             let formula = graph.add_node(FormulaNode::from_expression("a / b"), None);
             let print = graph.add_node(PrintNode, None);
 
             graph
-                .set_port_value(formula.input_port_keys[0], Value::Float(10.0))
+                .set_port_value(formula.input_port_ids[0], Value::Float(10.0))
                 .unwrap();
             graph
-                .set_port_value(formula.input_port_keys[1], Value::Float(0.0))
+                .set_port_value(formula.input_port_ids[1], Value::Float(0.0))
                 .unwrap();
             graph
-                .add_connection(&start.output_port_keys[0], &print.input_port_keys[0])
+                .add_connection(&start.output_port_ids[0], &print.input_port_ids[0])
                 .unwrap();
             graph
-                .add_connection(&formula.output_port_keys[0], &print.input_port_keys[1])
+                .add_connection(&formula.output_port_ids[0], &print.input_port_ids[1])
                 .unwrap();
-            formula.node_key
+            formula.node_id
         };
 
         app.studio_context.request_compile_and_start_execute();
@@ -121,7 +121,7 @@ mod tests {
             runtime_error.node_address,
             Some(NodeAddress {
                 graph_id: entry_graph_id,
-                node_key: formula_node_key,
+                node_id: formula_node_id,
             })
         );
         assert!(runtime_error.message.contains("Division by zero"));
@@ -135,7 +135,7 @@ mod tests {
             .assets
             .get_node_graph_mut(&entry_graph_id)
             .unwrap()
-            .remove_node(&formula_node_key);
+            .remove_node(&formula_node_id);
         let _ = context.run_ui(egui::RawInput::default(), |ui| {
             app.show_ui(ui);
         });

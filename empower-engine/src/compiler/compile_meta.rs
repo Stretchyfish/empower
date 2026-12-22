@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
-use crate::{assets::AssetId, compiler::InstructionAddress, node_graph::NodeGraphKey};
+use crate::{assets::AssetId, compiler::InstructionAddress, node_graph::NodeId};
 
-pub type InstructionGraphTraces = HashMap<InstructionAddress, NodeGraphKey>;
+pub type InstructionGraphTraces = HashMap<InstructionAddress, NodeId>;
 pub type InstructionTraces = HashMap<AssetId, InstructionGraphTraces>;
 
 #[derive(Clone)]

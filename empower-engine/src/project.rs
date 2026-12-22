@@ -1,6 +1,6 @@
 use crate::{
     assets::{ASSET_FOLDER_ASSET_ID, AssetId, Assets},
-    node_graph::{NodeGraphKey, node::node_kind::SubGraphNode},
+    node_graph::{NodeId, node::node_kind::SubGraphNode},
 };
 use std::{
     fs,
@@ -219,31 +219,31 @@ impl Project {
         let mut updated_graph_ids = Vec::new();
 
         for (graph_id, graph) in &mut self.assets.loaded_assets.loaded_node_graphs {
-            let matching_node_keys: Vec<NodeGraphKey> = graph
+            let matching_node_ids: Vec<NodeId> = graph
                 .nodes
                 .iter()
-                .filter_map(|(node_key, node)| {
+                .filter_map(|(node_id, node)| {
                     node.kind
                         .as_any()
                         .downcast_ref::<SubGraphNode>()
                         .filter(|sub_graph| sub_graph.graph_asset_id == Some(changed_graph_id))
-                        .map(|_| *node_key)
+                        .map(|_| *node_id)
                 })
                 .collect();
 
-            if matching_node_keys.is_empty() {
+            if matching_node_ids.is_empty() {
                 continue;
             }
 
-            for node_key in matching_node_keys {
+            for node_id in matching_node_ids {
                 let updated_node = SubGraphNode::from(changed_graph_id, &target_graph);
-                if let Some(node) = graph.nodes.get_mut(&node_key)
+                if let Some(node) = graph.nodes.get_mut(&node_id)
                     && let Some(sub_graph_node) =
                         node.kind.as_any_mut().downcast_mut::<SubGraphNode>()
                 {
                     *sub_graph_node = updated_node;
                 }
-                graph.refresh_node(&node_key);
+                graph.refresh_node(&node_id);
             }
 
             updated_graph_ids.push(*graph_id);

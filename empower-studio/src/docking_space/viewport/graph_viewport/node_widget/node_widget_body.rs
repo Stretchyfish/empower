@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use empower_engine::{
     assets::{AssetId, AssetKind, AssetMeta},
     node_graph::{
-        Node, NodeGraphKey, VariableReference, VariableScope, VariableTable,
+        Node, NodeId, VariableReference, VariableScope, VariableTable,
         node::{NodeKind, SettingsKind},
         port::{PortDefinition, PortDirection, PortKind},
     },
@@ -27,7 +27,7 @@ const NODE_EDIT_AND_LABEL_BUFFER: f32 = 20.0;
 #[allow(clippy::too_many_arguments)]
 pub fn show(
     ui: &mut egui::Ui,
-    node_key: &NodeGraphKey,
+    node_id: &NodeId,
     current_graph_id: &AssetId,
     node: &mut Node,
     variables: &VariableTable,
@@ -40,7 +40,7 @@ pub fn show(
 ) {
     let node_rect = egui::Rect::from_min_size(node.position, layout.size);
     if let Some(area_select) = area_select {
-        area_select.check_if_node_is_inside_area_select_and_add_if_it_is(node_key, &node_rect);
+        area_select.check_if_node_is_inside_area_select_and_add_if_it_is(node_id, &node_rect);
     }
     let title_box_rect = egui::Rect::from_min_size(
         node.position,
@@ -48,13 +48,12 @@ pub fn show(
     );
     let title_response = ui.interact(
         title_box_rect,
-        egui::Id::new(graph_viewport_title.to_owned() + "_node_body_" + &node_key.to_string()),
+        egui::Id::new(graph_viewport_title.to_owned() + "_node_body_" + &node_id.to_string()),
         egui::Sense::click_and_drag(),
     );
     if title_response.clicked() {
-        graph_viewport_actions.push_back(GraphViewportAction::ClickedNodeTitle {
-            node_key: *node_key,
-        });
+        graph_viewport_actions
+            .push_back(GraphViewportAction::ClickedNodeTitle { node_id: *node_id });
     }
     ui.painter().rect_filled(node_rect, 6.0, NODE_BODY_COLOR);
     ui.painter().rect_filled(
@@ -63,7 +62,7 @@ pub fn show(
         egui::Color32::from_gray(if title_response.hovered() { 40 } else { 50 }),
     );
     let title = if *developer_mode {
-        format!("{} [{}]", node.kind.name(), node_key)
+        format!("{} [{}]", node.kind.name(), node_id)
     } else {
         node.kind.name().to_owned()
     };
@@ -80,7 +79,7 @@ pub fn show(
     );
     show_settings(
         ui,
-        node_key,
+        node_id,
         current_graph_id,
         node.position,
         node.kind.as_mut(),
@@ -96,7 +95,7 @@ pub fn show(
 #[allow(clippy::too_many_arguments)]
 fn show_settings(
     ui: &mut egui::Ui,
-    node_key: &NodeGraphKey,
+    node_id: &NodeId,
     current_graph_id: &AssetId,
     node_position: egui::Pos2,
     node_kind: &mut dyn NodeKind,
@@ -127,13 +126,12 @@ fn show_settings(
                 port_start_index,
                 ports,
                 graph_viewport_title,
-                node_key,
+                node_id,
                 setting_index,
             );
             if changed {
-                graph_viewport_actions.push_back(GraphViewportAction::NodeSettingsChanged {
-                    node_key: *node_key,
-                });
+                graph_viewport_actions
+                    .push_back(GraphViewportAction::NodeSettingsChanged { node_id: *node_id });
             }
             continue;
         }
@@ -150,7 +148,7 @@ fn show_settings(
             settings_rect.width(),
             row_height,
             graph_viewport_title,
-            node_key,
+            node_id,
             current_graph_id,
             setting_index,
             graph_viewport_actions,
@@ -159,9 +157,8 @@ fn show_settings(
         );
 
         if changed {
-            graph_viewport_actions.push_back(GraphViewportAction::NodeSettingsChanged {
-                node_key: *node_key,
-            });
+            graph_viewport_actions
+                .push_back(GraphViewportAction::NodeSettingsChanged { node_id: *node_id });
         }
 
         settings_height += row_height;
@@ -178,7 +175,7 @@ fn show_setting(
     node_width: f32,
     row_height: f32,
     graph_viewport_title: &String,
-    node_key: &NodeGraphKey,
+    node_id: &NodeId,
     current_graph_id: &AssetId,
     setting_index: usize,
     graph_viewport_actions: &mut VecDeque<GraphViewportAction>,
@@ -189,7 +186,7 @@ fn show_setting(
         SettingsKind::Text { label, value } => {
             let mut row_ui = setting_row(
                 ui,
-                (graph_viewport_title, "setting_row", node_key, setting_index),
+                (graph_viewport_title, "setting_row", node_id, setting_index),
                 row_position,
                 node_width - NODE_EDIT_AND_LABEL_BUFFER * 2.0,
                 row_height,
@@ -207,7 +204,7 @@ fn show_setting(
         SettingsKind::RichText { value, mode } => {
             let mut row_ui = setting_row(
                 ui,
-                (graph_viewport_title, "setting_row", node_key, setting_index),
+                (graph_viewport_title, "setting_row", node_id, setting_index),
                 row_position,
                 node_width - NODE_EDIT_AND_LABEL_BUFFER * 2.0,
                 row_height,
@@ -216,7 +213,7 @@ fn show_setting(
             let width = row_ui.available_width();
             show_rich_text_edit(
                 &mut row_ui,
-                (graph_viewport_title, node_key, setting_index),
+                (graph_viewport_title, node_id, setting_index),
                 value,
                 mode,
                 width,
@@ -225,7 +222,7 @@ fn show_setting(
         SettingsKind::FilePath { label, value } => {
             let mut row_ui = setting_row(
                 ui,
-                (graph_viewport_title, "setting_row", node_key, setting_index),
+                (graph_viewport_title, "setting_row", node_id, setting_index),
                 row_position,
                 node_width - NODE_EDIT_AND_LABEL_BUFFER * 2.0,
                 row_height,
@@ -258,7 +255,7 @@ fn show_setting(
         SettingsKind::Integer { label, value } => {
             let mut row_ui = setting_row(
                 ui,
-                (graph_viewport_title, "setting_row", node_key, setting_index),
+                (graph_viewport_title, "setting_row", node_id, setting_index),
                 row_position,
                 node_width - NODE_EDIT_AND_LABEL_BUFFER * 2.0,
                 row_height,
@@ -281,7 +278,7 @@ fn show_setting(
         } => {
             let mut row_ui = setting_row(
                 ui,
-                (graph_viewport_title, "setting_row", node_key, setting_index),
+                (graph_viewport_title, "setting_row", node_id, setting_index),
                 row_position,
                 node_width - NODE_EDIT_AND_LABEL_BUFFER * 2.0,
                 row_height,
@@ -298,7 +295,7 @@ fn show_setting(
             let row_width = node_width - NODE_EDIT_AND_LABEL_BUFFER * 2.0;
             let mut row_ui = setting_row(
                 ui,
-                (graph_viewport_title, "setting_row", node_key, setting_index),
+                (graph_viewport_title, "setting_row", node_id, setting_index),
                 row_position,
                 row_width,
                 row_height,
@@ -306,7 +303,7 @@ fn show_setting(
             );
             show_combo_label(&mut row_ui, label);
             let previous_value = value.clone();
-            egui::ComboBox::from_id_salt((graph_viewport_title, node_key, setting_index))
+            egui::ComboBox::from_id_salt((graph_viewport_title, node_id, setting_index))
                 .width(row_ui.available_width())
                 .truncate()
                 .selected_text(value.clone())
@@ -321,7 +318,7 @@ fn show_setting(
             let row_width = node_width - NODE_EDIT_AND_LABEL_BUFFER * 2.0;
             let mut row_ui = setting_row(
                 ui,
-                (graph_viewport_title, "setting_row", node_key, setting_index),
+                (graph_viewport_title, "setting_row", node_id, setting_index),
                 row_position,
                 row_width,
                 row_height,
@@ -339,7 +336,7 @@ fn show_setting(
             };
 
             let previous_value = *value;
-            egui::ComboBox::from_id_salt((graph_viewport_title, node_key, setting_index))
+            egui::ComboBox::from_id_salt((graph_viewport_title, node_id, setting_index))
                 .width(row_ui.available_width())
                 .truncate()
                 .selected_text(selected_name)
@@ -363,7 +360,7 @@ fn show_setting(
             let row_width = node_width - NODE_EDIT_AND_LABEL_BUFFER * 2.0;
             let mut row_ui = setting_row(
                 ui,
-                (graph_viewport_title, "setting_row", node_key, setting_index),
+                (graph_viewport_title, "setting_row", node_id, setting_index),
                 row_position,
                 row_width,
                 row_height,
@@ -389,7 +386,7 @@ fn show_setting(
             };
 
             let previous_value = *value;
-            egui::ComboBox::from_id_salt((graph_viewport_title, node_key, setting_index))
+            egui::ComboBox::from_id_salt((graph_viewport_title, node_id, setting_index))
                 .width(row_ui.available_width())
                 .truncate()
                 .selected_text(selected_name)
@@ -413,7 +410,7 @@ fn show_setting(
         SettingsKind::OpenGraph { graph_id } => {
             let mut row_ui = setting_row(
                 ui,
-                (graph_viewport_title, "setting_row", node_key, setting_index),
+                (graph_viewport_title, "setting_row", node_id, setting_index),
                 row_position,
                 node_width - NODE_EDIT_AND_LABEL_BUFFER * 2.0,
                 row_height,
@@ -501,7 +498,7 @@ fn show_port_list(
     port_start_index: usize,
     ports: &mut Vec<PortDefinition>,
     graph_viewport_title: &String,
-    node_key: &NodeGraphKey,
+    node_id: &NodeId,
     setting_index: usize,
 ) -> bool {
     let mut changed = false;
@@ -565,7 +562,7 @@ fn show_port_list(
             let mut selected_base_type = current_base_type;
             let combo_id = (
                 graph_viewport_title,
-                node_key,
+                node_id,
                 setting_index,
                 "port_type",
                 port_list_index,

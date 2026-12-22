@@ -1,6 +1,6 @@
 use std::collections::{HashSet, VecDeque};
 
-use empower_engine::node_graph::NodeGraphKey;
+use empower_engine::node_graph::NodeId;
 
 use super::GraphViewportAction;
 
@@ -35,7 +35,7 @@ impl SelectedNodesQuickMenu {
         &mut self,
         ui: &mut egui::Ui,
         viewport_name: &str,
-        _: &HashSet<NodeGraphKey>,
+        _: &HashSet<NodeId>,
         graph_viewport_actions: &mut VecDeque<GraphViewportAction>,
     ) {
         if !self.active {

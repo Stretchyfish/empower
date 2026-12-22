@@ -8,7 +8,7 @@ use crate::{
 use empower_engine::{
     assets::{AssetId, AssetKind, AssetMeta},
     node_graph::{
-        NodeGraph, NodeGraphKey, Port,
+        NodeGraph, NodeId, Port, PortId,
         node::{
             NodeKind,
             node_kind::{ImageNode, InputsNode, OutputsNode, SubGraphNode},
@@ -54,10 +54,10 @@ pub struct GraphViewport {
     mouse_scene_delta_last_frame: egui::Vec2,
 
     #[serde(skip)]
-    selected_nodes: HashSet<NodeGraphKey>,
+    selected_nodes: HashSet<NodeId>,
 
     #[serde(skip)]
-    selected_port: Option<NodeGraphKey>,
+    selected_port: Option<PortId>,
 
     #[serde(skip)]
     area_select: Option<AreaSelect>,
@@ -102,17 +102,17 @@ impl GraphViewport {
 }
 
 fn clear_cached_ports(
-    port_keys: &[NodeGraphKey],
-    cached_port_positions: &mut HashMap<NodeGraphKey, egui::Pos2>,
-    cached_editable_port_values: &mut HashMap<NodeGraphKey, EditablePortValue>,
-    selected_port: &mut Option<NodeGraphKey>,
+    port_ids: &[PortId],
+    cached_port_positions: &mut HashMap<PortId, egui::Pos2>,
+    cached_editable_port_values: &mut HashMap<PortId, EditablePortValue>,
+    selected_port: &mut Option<PortId>,
 ) {
-    for port_key in port_keys {
-        cached_port_positions.remove(port_key);
-        cached_editable_port_values.remove(port_key);
+    for port_id in port_ids {
+        cached_port_positions.remove(port_id);
+        cached_editable_port_values.remove(port_id);
     }
     if let Some(current_selected_port) = *selected_port
-        && port_keys.contains(&current_selected_port)
+        && port_ids.contains(&current_selected_port)
     {
         *selected_port = None;
     }
@@ -264,9 +264,9 @@ impl GraphViewport {
         let cached_editable_port_values = &mut cache.session.cached_editable_port_value;
         // Evict stale port caches immediately before rendering the Scene in the same frame so
         // removing or retyping a variable cannot leave `selected_port` or cached editors dangling.
-        if !variables_change.stale_port_keys.is_empty() {
+        if !variables_change.stale_port_ids.is_empty() {
             clear_cached_ports(
-                &variables_change.stale_port_keys,
+                &variables_change.stale_port_ids,
                 cached_port_positions,
                 cached_editable_port_values,
                 &mut self.selected_port,
@@ -301,28 +301,28 @@ impl GraphViewport {
                 let layouts: HashMap<_, _> = node_graph
                     .nodes
                     .iter_mut()
-                    .map(|(key, node)| {
+                    .map(|(node_id, node)| {
                         let title = if *developer_mode {
-                            format!("{} [{}]", node.kind.name(), key)
+                            format!("{} [{}]", node.kind.name(), node_id)
                         } else {
                             node.kind.name().to_owned()
                         };
                         (
-                            *key,
+                            *node_id,
                             node_widget::NodeLayout::measure(scene_ui, node.kind.as_mut(), &title),
                         )
                     })
                     .collect();
                 // Refresh endpoints before drawing connections so resizing takes effect in the same frame.
-                for (key, node) in &node_graph.nodes {
-                    let layout = &layouts[key];
+                for (node_id, node) in &node_graph.nodes {
+                    let layout = &layouts[node_id];
                     for (ports, direction) in [
-                        (&node.input_port_keys, PortDirection::Input),
-                        (&node.output_port_keys, PortDirection::Output),
+                        (&node.input_port_ids, PortDirection::Input),
+                        (&node.output_port_ids, PortDirection::Output),
                     ] {
-                        for (index, port_key) in ports.iter().enumerate() {
+                        for (index, port_id) in ports.iter().enumerate() {
                             cached_port_positions.insert(
-                                *port_key,
+                                *port_id,
                                 node.position + layout.port_offset(direction, index),
                             );
                         }
@@ -333,7 +333,7 @@ impl GraphViewport {
 
                 let active_drag_port = self
                     .selected_port
-                    .and_then(|port_key| node_graph.ports.get(&port_key).cloned());
+                    .and_then(|port_id| node_graph.ports.get(&port_id).cloned());
 
                 for connection in &node_graph.connections_in {
                     connection_widget::show(
@@ -353,20 +353,20 @@ impl GraphViewport {
                 {
                     node_widget::highlight(
                         scene_ui,
-                        &node_address.node_key,
+                        &node_address.node_id,
                         node_graph,
                         egui::Color32::BLUE,
-                        &layouts[&node_address.node_key],
+                        &layouts[&node_address.node_id],
                     );
                 }
 
                 for highlighed_node_address in &cache.session.debug_highlighted_nodes {
                     if highlighed_node_address.graph_id == self.graph_asset_id
-                        && let Some(layout) = layouts.get(&highlighed_node_address.node_key)
+                        && let Some(layout) = layouts.get(&highlighed_node_address.node_id)
                     {
                         node_widget::highlight(
                             scene_ui,
-                            &highlighed_node_address.node_key,
+                            &highlighed_node_address.node_id,
                             node_graph,
                             egui::Color32::GREEN,
                             layout,
@@ -377,28 +377,28 @@ impl GraphViewport {
                 if let Some(runtime_error) = cache.session.runtime_error.as_ref()
                     && let Some(error_node_address) = runtime_error.node_address.as_ref()
                     && error_node_address.graph_id == self.graph_asset_id
-                    && let Some(layout) = layouts.get(&error_node_address.node_key)
+                    && let Some(layout) = layouts.get(&error_node_address.node_id)
                 {
                     node_widget::highlight(
                         scene_ui,
-                        &error_node_address.node_key,
+                        &error_node_address.node_id,
                         node_graph,
                         egui::Color32::from_rgb(220, 45, 45),
                         layout,
                     );
                 }
 
-                let mut node_keys: Vec<NodeGraphKey> = node_graph.nodes.keys().copied().collect();
-                node_keys.sort_unstable();
+                let mut node_ids: Vec<NodeId> = node_graph.nodes.keys().copied().collect();
+                node_ids.sort_unstable();
 
-                for node_key in node_keys {
-                    if self.selected_nodes.contains(&node_key) {
+                for node_id in node_ids {
+                    if self.selected_nodes.contains(&node_id) {
                         node_widget::highlight(
                             scene_ui,
-                            &node_key,
+                            &node_id,
                             node_graph,
                             egui::Color32::ORANGE,
-                            &layouts[&node_key],
+                            &layouts[&node_id],
                         );
                     }
 
@@ -408,20 +408,20 @@ impl GraphViewport {
                             .as_ref()
                             .unwrap()
                             .nodes_inside_rect
-                            .contains(&node_key)
+                            .contains(&node_id)
                     {
                         node_widget::highlight(
                             scene_ui,
-                            &node_key,
+                            &node_id,
                             node_graph,
                             egui::Color32::ORANGE,
-                            &layouts[&node_key],
+                            &layouts[&node_id],
                         );
                     }
 
                     node_widget::show(
                         scene_ui,
-                        &node_key,
+                        &node_id,
                         &self.graph_asset_id,
                         node_graph,
                         viewport_name,
@@ -431,7 +431,7 @@ impl GraphViewport {
                         cached_editable_port_values,
                         asset_meta,
                         developer_mode,
-                        &layouts[&node_key],
+                        &layouts[&node_id],
                         active_drag_port.as_ref(),
                     );
                 }
@@ -439,11 +439,11 @@ impl GraphViewport {
                 if let Some(runtime_error) = cache.session.runtime_error.as_ref()
                     && let Some(error_node_address) = runtime_error.node_address.as_ref()
                     && error_node_address.graph_id == self.graph_asset_id
-                    && let Some(layout) = layouts.get(&error_node_address.node_key)
+                    && let Some(layout) = layouts.get(&error_node_address.node_id)
                 {
                     node_widget::show_runtime_error_callout(
                         scene_ui,
-                        &error_node_address.node_key,
+                        &error_node_address.node_id,
                         node_graph,
                         layout,
                         &runtime_error.message,
@@ -515,8 +515,8 @@ impl GraphViewport {
             self.mouse_scene_delta_last_frame
         };
 
-        for selected_node_key in &self.selected_nodes {
-            let node = node_graph.nodes.get_mut(selected_node_key).unwrap();
+        for selected_node_id in &self.selected_nodes {
+            let node = node_graph.nodes.get_mut(selected_node_id).unwrap();
             if snap_to_grid {
                 node.position = snap_position_to_grid(node.position) + movement;
             } else {
@@ -629,18 +629,14 @@ impl GraphViewport {
         }
     }
 
-    fn apply_node_settings_change(
-        &mut self,
-        studio_context: &mut StudioContext,
-        node_key: NodeGraphKey,
-    ) {
+    fn apply_node_settings_change(&mut self, studio_context: &mut StudioContext, node_id: NodeId) {
         let (project, cache) = studio_context.get_project_mut_and_cache_mut();
 
         let selected_graph_id = {
             let graph = project.assets.get_node_graph(&self.graph_asset_id).unwrap();
             graph
                 .nodes
-                .get(&node_key)
+                .get(&node_id)
                 .unwrap()
                 .kind
                 .as_ref()
@@ -662,7 +658,7 @@ impl GraphViewport {
                 .unwrap();
             *graph
                 .nodes
-                .get_mut(&node_key)
+                .get_mut(&node_id)
                 .unwrap()
                 .kind
                 .as_mut()
@@ -676,7 +672,7 @@ impl GraphViewport {
             .get_node_graph_mut(&self.graph_asset_id)
             .unwrap();
 
-        let stale_variable_ports = graph.sync_variable_node(node_key);
+        let stale_variable_ports = graph.sync_variable_node(node_id);
         if !stale_variable_ports.is_empty() {
             clear_cached_ports(
                 &stale_variable_ports,
@@ -685,37 +681,38 @@ impl GraphViewport {
                 &mut self.selected_port,
             );
         } else {
-            let node = graph.nodes.get(&node_key).unwrap();
+            let node = graph.nodes.get(&node_id).unwrap();
             let expected_inputs = node.kind.input_port_definitions();
             let expected_outputs = node.kind.output_port_definitions();
 
-            let inputs_match = node.input_port_keys.len() == expected_inputs.len()
-                && node.input_port_keys.iter().zip(&expected_inputs).all(
-                    |(port_key, definition)| {
+            let inputs_match =
+                node.input_port_ids.len() == expected_inputs.len()
+                    && node.input_port_ids.iter().zip(&expected_inputs).all(
+                        |(port_id, definition)| {
+                            graph
+                                .ports
+                                .get(port_id)
+                                .unwrap()
+                                .matches_definition(definition)
+                        },
+                    );
+            let outputs_match = node.output_port_ids.len() == expected_outputs.len()
+                && node.output_port_ids.iter().zip(&expected_outputs).all(
+                    |(port_id, definition)| {
                         graph
                             .ports
-                            .get(port_key)
-                            .unwrap()
-                            .matches_definition(definition)
-                    },
-                );
-            let outputs_match = node.output_port_keys.len() == expected_outputs.len()
-                && node.output_port_keys.iter().zip(&expected_outputs).all(
-                    |(port_key, definition)| {
-                        graph
-                            .ports
-                            .get(port_key)
+                            .get(port_id)
                             .unwrap()
                             .matches_definition(definition)
                     },
                 );
 
             if !inputs_match || !outputs_match {
-                let mut old_port_keys = node.input_port_keys.clone();
-                old_port_keys.extend(node.output_port_keys.iter().copied());
-                graph.refresh_node(&node_key);
+                let mut old_port_ids = node.input_port_ids.clone();
+                old_port_ids.extend(node.output_port_ids.iter().copied());
+                graph.refresh_node(&node_id);
                 clear_cached_ports(
-                    &old_port_keys,
+                    &old_port_ids,
                     &mut cache.session.cached_port_positions,
                     &mut cache.session.cached_editable_port_value,
                     &mut self.selected_port,
@@ -725,13 +722,13 @@ impl GraphViewport {
 
         let is_interface_node = {
             let graph = project.assets.get_node_graph(&self.graph_asset_id).unwrap();
-            graph.nodes.get(&node_key).is_some_and(|node| {
+            graph.nodes.get(&node_id).is_some_and(|node| {
                 node.kind.as_any().is::<InputsNode>() || node.kind.as_any().is::<OutputsNode>()
             })
         };
 
         if is_interface_node {
-            let mut old_subgraph_port_keys = Vec::new();
+            let mut old_subgraph_port_ids = Vec::new();
             for graph in project.assets.loaded_assets.loaded_node_graphs.values() {
                 for node in graph.nodes.values() {
                     if node
@@ -742,23 +739,23 @@ impl GraphViewport {
                             sub_graph.graph_asset_id == Some(self.graph_asset_id)
                         })
                     {
-                        old_subgraph_port_keys.extend(node.input_port_keys.iter().copied());
-                        old_subgraph_port_keys.extend(node.output_port_keys.iter().copied());
+                        old_subgraph_port_ids.extend(node.input_port_ids.iter().copied());
+                        old_subgraph_port_ids.extend(node.output_port_ids.iter().copied());
                     }
                 }
             }
 
             project.sync_subgraph_nodes(self.graph_asset_id);
 
-            for port_key in old_subgraph_port_keys {
-                cache.session.cached_port_positions.remove(&port_key);
-                cache.session.cached_editable_port_value.remove(&port_key);
+            for port_id in old_subgraph_port_ids {
+                cache.session.cached_port_positions.remove(&port_id);
+                cache.session.cached_editable_port_value.remove(&port_id);
             }
         }
 
-        if let Some(port_key) = self.selected_port
+        if let Some(port_id) = self.selected_port
             && let Some(graph) = project.assets.get_node_graph(&self.graph_asset_id)
-            && !graph.ports.contains_key(&port_key)
+            && !graph.ports.contains_key(&port_id)
         {
             self.selected_port = None;
         }
@@ -775,28 +772,27 @@ impl GraphViewport {
     ) {
         for action in graph_viewport_actions {
             match action {
-                GraphViewportAction::ClickedNodeTitle { node_key } => {
+                GraphViewportAction::ClickedNodeTitle { node_id } => {
                     if self.selected_nodes.len() == 1 {
-                        if self.selected_nodes.contains(&node_key) {
+                        if self.selected_nodes.contains(&node_id) {
                             self.selected_nodes.clear();
                         } else {
                             self.selected_nodes.clear();
-                            self.selected_nodes.insert(node_key);
+                            self.selected_nodes.insert(node_id);
                         }
 
                         break;
                     }
 
-                    self.selected_nodes.insert(node_key);
+                    self.selected_nodes.insert(node_id);
                 }
-                GraphViewportAction::ClickedPort { port_key } => {
+                GraphViewportAction::ClickedPort { port_id } => {
                     let node_graph = studio_context.get_project_mut().assets.get_node_graph_mut(&self.graph_asset_id).expect("graph viewport tried and failed to fetch node graph from assets in process graph viewport actions");
 
-                    if node_graph.contains_connection(&port_key)
+                    if node_graph.contains_connection(&port_id)
                     // Since this should only ever be true for input ports, we do not need to check their direction
                     {
-                        let connected_output_port =
-                            node_graph.remove_connection(&port_key).unwrap();
+                        let connected_output_port = node_graph.remove_connection(&port_id).unwrap();
 
                         if self.selected_port.is_none() {
                             self.selected_port = Some(connected_output_port);
@@ -805,11 +801,11 @@ impl GraphViewport {
                     }
 
                     if self.selected_port.is_none() {
-                        self.selected_port = Some(port_key);
+                        self.selected_port = Some(port_id);
                         break;
                     }
 
-                    if self.selected_port.unwrap() == port_key {
+                    if self.selected_port.unwrap() == port_id {
                         self.selected_port = None;
                         break;
                     }
@@ -823,7 +819,7 @@ impl GraphViewport {
                             .unwrap()
                             .direction;
                         let clicked_port_direction =
-                            node_graph.ports.get(&port_key).unwrap().direction;
+                            node_graph.ports.get(&port_id).unwrap().direction;
 
                         if selected_port_direction == clicked_port_direction
                         // If they are the same port direction, then they can't connect.
@@ -835,10 +831,10 @@ impl GraphViewport {
 
                     let added_connection_result = match selected_port_direction {
                         PortDirection::Input => {
-                            node_graph.add_connection(&port_key, &self.selected_port.unwrap())
+                            node_graph.add_connection(&port_id, &self.selected_port.unwrap())
                         }
                         PortDirection::Output => {
-                            node_graph.add_connection(&self.selected_port.unwrap(), &port_key)
+                            node_graph.add_connection(&self.selected_port.unwrap(), &port_id)
                         }
                     };
 
@@ -884,14 +880,14 @@ impl GraphViewport {
                     self.selected_nodes_quick_menu
                         .toggle_active(&user_inputs.mouse_position);
                 }
-                GraphViewportAction::PortEditWasChanged { port_key } =>
+                GraphViewportAction::PortEditWasChanged { port_id } =>
                 // @TODO, change to editable port value
                 {
                     let editable_port_value = studio_context
                         .get_cache()
                         .session
                         .cached_editable_port_value
-                        .get(&port_key)
+                        .get(&port_id)
                         .unwrap()
                         .clone(); // Since this action doesn't happen so often, the clone here is not thaaat bad, but maybe find a way to simplify all of this in the future
                     let port = studio_context
@@ -900,15 +896,15 @@ impl GraphViewport {
                         .get_node_graph_mut(&self.graph_asset_id)
                         .unwrap()
                         .ports
-                        .get_mut(&port_key)
+                        .get_mut(&port_id)
                         .unwrap();
                     port.value =
                         editable_port_value.attempt_to_convert_to_value(&port.compatible_types);
 
-                    // studio_context.get_project_mut().assets.get_node_graph_mut(&self.graph_asset_id).unwrap().ports.get_mut(&port_key).unwrap().check_if_parseble(); // This has got to be the most questionable line of code I have ever written...
+                    // studio_context.get_project_mut().assets.get_node_graph_mut(&self.graph_asset_id).unwrap().ports.get_mut(&port_id).unwrap().check_if_parseble(); // This has got to be the most questionable line of code I have ever written...
                 }
-                GraphViewportAction::NodeSettingsChanged { node_key } => {
-                    self.apply_node_settings_change(studio_context, node_key);
+                GraphViewportAction::NodeSettingsChanged { node_id } => {
+                    self.apply_node_settings_change(studio_context, node_id);
                 }
                 GraphViewportAction::VariablesModified => {
                     studio_context
@@ -932,17 +928,17 @@ impl GraphViewport {
                         .get_node_graph_mut(&self.graph_asset_id)
                         .unwrap();
 
-                    for node_key in &selected_nodes_copy {
-                        if graph.is_protected_node(node_key) {
+                    for node_id in &selected_nodes_copy {
+                        if graph.is_protected_node(node_id) {
                             continue;
                         }
-                        let new_node_key = graph.create_node_copy(node_key);
-                        self.selected_nodes.insert(new_node_key);
+                        let new_node_id = graph.create_node_copy(node_id);
+                        self.selected_nodes.insert(new_node_id);
                     }
                 }
 
                 GraphViewportAction::DeleteSelectedNodes => {
-                    let mut removed_port_keys = Vec::new();
+                    let mut removed_port_ids = Vec::new();
                     {
                         let graph = studio_context
                             .get_project_mut()
@@ -950,26 +946,26 @@ impl GraphViewport {
                             .get_node_graph_mut(&self.graph_asset_id)
                             .unwrap();
 
-                        for node_key in &self.selected_nodes {
-                            if graph.is_protected_node(node_key) {
+                        for node_id in &self.selected_nodes {
+                            if graph.is_protected_node(node_id) {
                                 continue;
                             }
-                            if let Some(node) = graph.nodes.get(node_key) {
-                                removed_port_keys.extend(node.input_port_keys.iter().copied());
-                                removed_port_keys.extend(node.output_port_keys.iter().copied());
+                            if let Some(node) = graph.nodes.get(node_id) {
+                                removed_port_ids.extend(node.input_port_ids.iter().copied());
+                                removed_port_ids.extend(node.output_port_ids.iter().copied());
                             }
-                            graph.remove_node(node_key);
+                            graph.remove_node(node_id);
                         }
                     }
 
                     let cache = studio_context.get_cache_mut();
-                    for port_key in &removed_port_keys {
-                        cache.session.cached_port_positions.remove(port_key);
-                        cache.session.cached_editable_port_value.remove(port_key);
+                    for port_id in &removed_port_ids {
+                        cache.session.cached_port_positions.remove(port_id);
+                        cache.session.cached_editable_port_value.remove(port_id);
                     }
 
                     if let Some(selected_port) = self.selected_port
-                        && removed_port_keys.contains(&selected_port)
+                        && removed_port_ids.contains(&selected_port)
                     {
                         self.selected_port = None;
                     }
@@ -986,11 +982,9 @@ impl GraphViewport {
                         .assets
                         .get_node_graph_mut(&self.graph_asset_id)
                         .unwrap();
-                    let node_key = node_graph
-                        .add_boxed_node(node_kind, Some(position))
-                        .node_key;
+                    let node_id = node_graph.add_boxed_node(node_kind, Some(position)).node_id;
                     self.selected_nodes.clear();
-                    self.selected_nodes.insert(node_key);
+                    self.selected_nodes.insert(node_id);
                     self.selected_nodes_quick_menu.off();
                     self.selected_port = None;
                     self.area_select = None;
@@ -1013,10 +1007,10 @@ impl GraphViewport {
 
 pub enum GraphViewportAction {
     ClickedNodeTitle {
-        node_key: NodeGraphKey,
+        node_id: NodeId,
     },
     ClickedPort {
-        port_key: NodeGraphKey,
+        port_id: PortId,
     },
     CopySelectedNodes,
     DeleteSelectedNodes,
@@ -1025,11 +1019,11 @@ pub enum GraphViewportAction {
     PrimaryClickedBackground,
     SecondaryClickedBackground,
     NodeSettingsChanged {
-        node_key: NodeGraphKey,
+        node_id: NodeId,
     },
     VariablesModified,
     PortEditWasChanged {
-        port_key: NodeGraphKey,
+        port_id: PortId,
     },
     RequestNewGraphViewportOrFocus {
         graph_id: AssetId,
@@ -1103,10 +1097,10 @@ pub(super) fn classify_port_highlight(
 ) -> PortHighlight {
     match active_drag_port {
         None => PortHighlight::Normal,
-        Some(source) if source.key == port.key => PortHighlight::Source,
+        Some(source) if source.id == port.id => PortHighlight::Source,
         Some(source)
             if source.direction != port.direction
-                && source.node_key != port.node_key
+                && source.node_id != port.node_id
                 && source.compatible_with(port) =>
         {
             PortHighlight::Compatible

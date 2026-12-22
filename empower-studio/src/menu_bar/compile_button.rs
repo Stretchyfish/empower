@@ -87,13 +87,13 @@ pub fn show(ui: &mut egui::Ui, studio_context: &mut StudioContext) {
                                 if instruction_layout_response.hovered()
                                 {
                                     let graph_trace = meta.as_ref().unwrap().trace.get(graph_id).unwrap();
-                                    let traced_instruction_node_key = graph_trace.get(&instruction_address);
+                                    let traced_instruction_node_id = graph_trace.get(&instruction_address);
 
-                                    match traced_instruction_node_key
+                                    match traced_instruction_node_id
                                     {
-                                        Some( node_key ) =>
+                                        Some( node_id ) =>
                                         {
-                                            hovered_graph_and_node = Some( NodeAddress { graph_id: *graph_id, node_key: *node_key} );
+                                            hovered_graph_and_node = Some( NodeAddress { graph_id: *graph_id, node_id: *node_id} );
                                         },
                                         None =>
                                         {
@@ -101,7 +101,7 @@ pub fn show(ui: &mut egui::Ui, studio_context: &mut StudioContext) {
                                         },
                                     }
 
-                                    // potential_new_user_state = Some( UserState::HighlightingNode { graph_id: 1, node_key: *instruction_node } );
+                                    // potential_new_user_state = Some( UserState::HighlightingNode { graph_id: 1, node_id: *instruction_node } );
                                     // studio_context.get_cache_mut().highlighted_nodes = vec![ *instruction_node ];
                                 }
 

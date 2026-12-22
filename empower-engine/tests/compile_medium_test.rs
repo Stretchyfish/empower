@@ -15,22 +15,22 @@ fn test_loop_wait_print_compilation() {
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
 
-        let start_node_handle = entry_node_graph.get_node_handle(entry_node_graph.start_node_key);
+        let start_node_handle = entry_node_graph.get_node_handle(entry_node_graph.start_node_id);
         let loop_node_handle = entry_node_graph.add_node(LoopNode::forever(), None);
         let wait_node_handle = entry_node_graph.add_node(WaitNode, None);
         let print_node_handle = entry_node_graph.add_node(PrintNode, None);
 
         let _ = entry_node_graph.add_connection(
-            &start_node_handle.output_port_keys[0],
-            &loop_node_handle.input_port_keys[0],
+            &start_node_handle.output_port_ids[0],
+            &loop_node_handle.input_port_ids[0],
         );
         let _ = entry_node_graph.add_connection(
-            &loop_node_handle.output_port_keys[0],
-            &wait_node_handle.input_port_keys[0],
+            &loop_node_handle.output_port_ids[0],
+            &wait_node_handle.input_port_ids[0],
         );
         let _ = entry_node_graph.add_connection(
-            &wait_node_handle.output_port_keys[0],
-            &print_node_handle.input_port_keys[0],
+            &wait_node_handle.output_port_ids[0],
+            &print_node_handle.input_port_ids[0],
         );
     }
 

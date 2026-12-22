@@ -19,12 +19,12 @@ fn test_print_compile() {
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
 
-        let start_node_handle = entry_node_graph.get_node_handle(entry_node_graph.start_node_key);
+        let start_node_handle = entry_node_graph.get_node_handle(entry_node_graph.start_node_id);
         let print_node_handle = entry_node_graph.add_node(PrintNode, None);
 
         let _ = entry_node_graph.add_connection(
-            &start_node_handle.output_port_keys[0],
-            &print_node_handle.input_port_keys[0],
+            &start_node_handle.output_port_ids[0],
+            &print_node_handle.input_port_ids[0],
         );
     }
 
@@ -51,12 +51,12 @@ fn test_branch_compile() {
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
 
-        let start_node_handle = entry_node_graph.get_node_handle(entry_node_graph.start_node_key);
+        let start_node_handle = entry_node_graph.get_node_handle(entry_node_graph.start_node_id);
         let branch_node_handle = entry_node_graph.add_node(BranchNode, None);
 
         let _ = entry_node_graph.add_connection(
-            &start_node_handle.output_port_keys[0],
-            &branch_node_handle.input_port_keys[0],
+            &start_node_handle.output_port_ids[0],
+            &branch_node_handle.input_port_ids[0],
         );
     }
 
@@ -86,15 +86,15 @@ fn test_nested_branch_compile() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let outer = graph.add_node(BranchNode, None);
         let inner = graph.add_node(BranchNode, None);
 
         graph
-            .add_connection(&start.output_port_keys[0], &outer.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &outer.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&outer.output_port_keys[0], &inner.input_port_keys[0])
+            .add_connection(&outer.output_port_ids[0], &inner.input_port_ids[0])
             .unwrap();
     }
 
@@ -117,12 +117,12 @@ fn test_loop_forever_compile() {
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
 
-        let start_node_handle = entry_node_graph.get_node_handle(entry_node_graph.start_node_key);
+        let start_node_handle = entry_node_graph.get_node_handle(entry_node_graph.start_node_id);
         let loop_node_handle = entry_node_graph.add_node(LoopNode::forever(), None);
 
         let _ = entry_node_graph.add_connection(
-            &start_node_handle.output_port_keys[0],
-            &loop_node_handle.input_port_keys[0],
+            &start_node_handle.output_port_ids[0],
+            &loop_node_handle.input_port_ids[0],
         );
     }
 
@@ -145,12 +145,12 @@ fn test_loop_ranged_compile() {
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
 
-        let start_node_handle = entry_node_graph.get_node_handle(entry_node_graph.start_node_key);
+        let start_node_handle = entry_node_graph.get_node_handle(entry_node_graph.start_node_id);
         let loop_node_handle = entry_node_graph.add_node(LoopNode::ranged(), None);
 
         let _ = entry_node_graph.add_connection(
-            &start_node_handle.output_port_keys[0],
-            &loop_node_handle.input_port_keys[0],
+            &start_node_handle.output_port_ids[0],
+            &loop_node_handle.input_port_ids[0],
         );
     }
 
@@ -203,16 +203,16 @@ fn test_subgraph_compile() {
                 .unwrap();
             let print_node_handle = function_graph.add_node(PrintNode, None);
 
-            let start_node_handle = function_graph.get_node_handle(function_graph.start_node_key);
+            let start_node_handle = function_graph.get_node_handle(function_graph.start_node_id);
             let end_node_handle =
-                function_graph.get_node_handle(function_graph.end_node_key.unwrap());
+                function_graph.get_node_handle(function_graph.end_node_id.unwrap());
             let _ = function_graph.add_connection(
-                &start_node_handle.output_port_keys[0],
-                &print_node_handle.input_port_keys[0],
+                &start_node_handle.output_port_ids[0],
+                &print_node_handle.input_port_ids[0],
             );
             let _ = function_graph.add_connection(
-                &print_node_handle.output_port_keys[0],
-                &end_node_handle.input_port_keys[0],
+                &print_node_handle.output_port_ids[0],
+                &end_node_handle.input_port_ids[0],
             );
 
             SubGraphNode::from(function_graph_id, function_graph)
@@ -223,13 +223,13 @@ fn test_subgraph_compile() {
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
 
-        let start_node_handle = entry_node_graph.get_node_handle(entry_node_graph.start_node_key);
+        let start_node_handle = entry_node_graph.get_node_handle(entry_node_graph.start_node_id);
         let subgraph_node_handle = entry_node_graph.add_node(subgraph_node, None);
 
         // @TODO, check the results
         let _ = entry_node_graph.add_connection(
-            &start_node_handle.output_port_keys[0],
-            &subgraph_node_handle.input_port_keys[0],
+            &start_node_handle.output_port_ids[0],
+            &subgraph_node_handle.input_port_ids[0],
         );
     }
 
@@ -271,13 +271,13 @@ fn test_visualize_unconnected_fails_compile() {
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
 
-        let start_node_handle = entry_node_graph.get_node_handle(entry_node_graph.start_node_key);
+        let start_node_handle = entry_node_graph.get_node_handle(entry_node_graph.start_node_id);
         let visualize_handle = entry_node_graph.add_node(VisualizeNode, None);
 
         entry_node_graph
             .add_connection(
-                &start_node_handle.output_port_keys[0],
-                &visualize_handle.input_port_keys[0],
+                &start_node_handle.output_port_ids[0],
+                &visualize_handle.input_port_ids[0],
             )
             .unwrap();
     }
@@ -298,15 +298,15 @@ fn test_image_feeds_visualize_compile() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let image = graph.add_node(ImageNode::from(image_asset_id), None);
         let visualize = graph.add_node(VisualizeNode, None);
 
         graph
-            .add_connection(&start.output_port_keys[0], &visualize.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &visualize.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&image.output_port_keys[0], &visualize.input_port_keys[1])
+            .add_connection(&image.output_port_ids[0], &visualize.input_port_ids[1])
             .unwrap();
     }
 
@@ -330,15 +330,15 @@ fn test_math_function_feeds_visualize_compile() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let formula = graph.add_node(FormulaNode::from_expression("f(x) = sin(x)"), None);
         let visualize = graph.add_node(VisualizeNode, None);
 
         graph
-            .add_connection(&start.output_port_keys[0], &visualize.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &visualize.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&formula.output_port_keys[0], &visualize.input_port_keys[1])
+            .add_connection(&formula.output_port_ids[0], &visualize.input_port_ids[1])
             .unwrap();
     }
 
@@ -362,17 +362,17 @@ fn test_list_feeds_visualize_compile() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let mut point_list = ListNode::new();
         point_list.value_type = "point2d".to_string();
         let list = graph.add_node(point_list, None);
         let visualize = graph.add_node(VisualizeNode, None);
 
         graph
-            .add_connection(&start.output_port_keys[0], &visualize.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &visualize.input_port_ids[0])
             .unwrap();
         graph
-            .add_connection(&list.output_port_keys[0], &visualize.input_port_keys[1])
+            .add_connection(&list.output_port_ids[0], &visualize.input_port_ids[1])
             .unwrap();
     }
 
@@ -401,17 +401,13 @@ fn test_unconnected_port_without_value_fails_compile_cleanly() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let print = graph.add_node(PrintNode, None);
 
         graph
-            .add_connection(&start.output_port_keys[0], &print.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &print.input_port_ids[0])
             .unwrap();
-        graph
-            .ports
-            .get_mut(&print.input_port_keys[1])
-            .unwrap()
-            .value = None;
+        graph.ports.get_mut(&print.input_port_ids[1]).unwrap().value = None;
     }
 
     let error = compile(&mut project, &CompileSettings::new())
@@ -429,17 +425,17 @@ fn test_incompatible_forced_connection_fails_compile() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = graph.get_node_handle(graph.start_node_key);
+        let start = graph.get_node_handle(graph.start_node_id);
         let list = graph.add_node(ListNode::new(), None);
         let visualize = graph.add_node(VisualizeNode, None);
 
         graph
-            .add_connection(&start.output_port_keys[0], &visualize.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &visualize.input_port_ids[0])
             .unwrap();
         // Force a stale incompatible connection directly (e.g. from a hand-edited graph).
         graph
             .connections_in
-            .insert(visualize.input_port_keys[1], list.output_port_keys[0]);
+            .insert(visualize.input_port_ids[1], list.output_port_ids[0]);
     }
 
     let error = compile(&mut project, &CompileSettings::new())
@@ -467,12 +463,12 @@ fn test_read_file_as_asset_compile() {
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
 
-        let start_node_handle = entry_node_graph.get_node_handle(entry_node_graph.start_node_key);
+        let start_node_handle = entry_node_graph.get_node_handle(entry_node_graph.start_node_id);
         let read_file_handle = entry_node_graph.add_node(ReadFileNode::asset(Some(asset_id)), None);
 
         let _ = entry_node_graph.add_connection(
-            &start_node_handle.output_port_keys[0],
-            &read_file_handle.input_port_keys[0],
+            &start_node_handle.output_port_ids[0],
+            &read_file_handle.input_port_ids[0],
         );
     }
 

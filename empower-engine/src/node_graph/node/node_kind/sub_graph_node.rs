@@ -31,10 +31,10 @@ impl SubGraphNode {
     }
 
     pub fn from(graph_id: AssetId, graph: &NodeGraph) -> Self {
-        let start_node_output_ports = graph.get_node_output_ports(graph.start_node_key);
+        let start_node_output_ports = graph.get_node_output_ports(graph.start_node_id);
 
-        let end_node_input_ports = if let Some(end_node_key) = graph.end_node_key {
-            graph.get_node_input_ports(end_node_key)
+        let end_node_input_ports = if let Some(end_node_id) = graph.end_node_id {
+            graph.get_node_input_ports(end_node_id)
         } else {
             Vec::new()
         };
@@ -119,7 +119,7 @@ impl NodeKind for SubGraphNode {
         };
 
         let expected_inputs: Vec<_> = target_graph
-            .get_node_output_ports(target_graph.start_node_key)
+            .get_node_output_ports(target_graph.start_node_id)
             .into_iter()
             .filter(|port| port.kind == crate::node_graph::port::PortKind::Data)
             .collect();
@@ -147,10 +147,10 @@ impl NodeKind for SubGraphNode {
         }
 
         let expected_outputs: Vec<_> = target_graph
-            .end_node_key
-            .map(|end_node_key| {
+            .end_node_id
+            .map(|end_node_id| {
                 target_graph
-                    .get_node_input_ports(end_node_key)
+                    .get_node_input_ports(end_node_id)
                     .into_iter()
                     .filter(|port| port.kind == crate::node_graph::port::PortKind::Data)
                     .collect()

@@ -1,4 +1,4 @@
-use crate::node_graph::NodeGraphKey;
+use crate::node_graph::{NodeId, PortId};
 use crate::value::{Value, ValueType};
 use serde::{Deserialize, Serialize};
 
@@ -16,8 +16,8 @@ pub use port_edit::PortEdit;
 
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 pub struct Port {
-    pub key: NodeGraphKey,
-    pub node_key: NodeGraphKey,
+    pub id: PortId,
+    pub node_id: NodeId,
     pub direction: PortDirection,
     pub kind: PortKind,
     pub name: String,
@@ -26,7 +26,7 @@ pub struct Port {
 }
 
 impl Port {
-    pub fn new(key: NodeGraphKey, node_key: NodeGraphKey, port_definition: PortDefinition) -> Self {
+    pub fn new(id: PortId, node_id: NodeId, port_definition: PortDefinition) -> Self {
         let value = port_definition.default_value.or_else(|| {
             port_definition
                 .compatible_types
@@ -35,8 +35,8 @@ impl Port {
         });
 
         Self {
-            key,
-            node_key,
+            id,
+            node_id,
             direction: port_definition.direction,
             kind: port_definition.kind,
             name: port_definition.name,

@@ -28,10 +28,10 @@ pub fn show(ui: &mut egui::Ui, studio_context: &mut StudioContext) {
             .as_ref()?
             .meta
             .as_ref()?;
-        let node_key = meta.trace.get(&graph_id)?.get(&instruction_address)?;
+        let node_id = meta.trace.get(&graph_id)?.get(&instruction_address)?;
         Some(NodeAddress {
             graph_id,
-            node_key: *node_key,
+            node_id: *node_id,
         })
     };
 
@@ -43,7 +43,7 @@ pub fn show(ui: &mut egui::Ui, studio_context: &mut StudioContext) {
             if address.is_none() && studio_context.get_compile_result().is_some() {
                 logs.push(Log::warning(
                     format!(
-                        "Execution space tried and failed to trace instruction {} to a node key",
+                        "Execution space tried and failed to trace instruction {} to a node ID",
                         unit.instruction_address
                     )
                     .as_str(),

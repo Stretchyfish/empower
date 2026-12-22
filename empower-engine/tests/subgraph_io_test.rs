@@ -45,17 +45,17 @@ fn sub_graph_defaults_to_protected_inputs_and_outputs_nodes() {
 
     let sub_graph = project.assets.get_node_graph_mut(&sub_graph_id).unwrap();
     assert!(!sub_graph.is_entry_graph());
-    assert!(sub_graph.end_node_key.is_some());
+    assert!(sub_graph.end_node_id.is_some());
 
-    let start_key = sub_graph.start_node_key;
-    let end_key = sub_graph.end_node_key.unwrap();
-    assert!(sub_graph.nodes[&start_key].kind.as_any().is::<InputsNode>());
-    assert!(sub_graph.nodes[&end_key].kind.as_any().is::<OutputsNode>());
+    let start_id = sub_graph.start_node_id;
+    let end_id = sub_graph.end_node_id.unwrap();
+    assert!(sub_graph.nodes[&start_id].kind.as_any().is::<InputsNode>());
+    assert!(sub_graph.nodes[&end_id].kind.as_any().is::<OutputsNode>());
 
-    assert!(!sub_graph.remove_node(&start_key));
-    assert!(!sub_graph.remove_node(&end_key));
-    assert!(sub_graph.nodes.contains_key(&start_key));
-    assert!(sub_graph.nodes.contains_key(&end_key));
+    assert!(!sub_graph.remove_node(&start_id));
+    assert!(!sub_graph.remove_node(&end_id));
+    assert!(sub_graph.nodes.contains_key(&start_id));
+    assert!(sub_graph.nodes.contains_key(&end_id));
 }
 
 #[test]
@@ -68,12 +68,12 @@ fn sub_graph_passes_inputs_and_returns_outputs_downstream() {
 
     let sub_graph_node = {
         let sub_graph = project.assets.get_node_graph_mut(&sub_graph_id).unwrap();
-        let inputs_key = sub_graph.start_node_key;
-        let outputs_key = sub_graph.end_node_key.unwrap();
+        let inputs_id = sub_graph.start_node_id;
+        let outputs_id = sub_graph.end_node_id.unwrap();
 
         let inputs_kind = sub_graph
             .nodes
-            .get_mut(&inputs_key)
+            .get_mut(&inputs_id)
             .unwrap()
             .kind
             .as_any_mut()
@@ -81,45 +81,45 @@ fn sub_graph_passes_inputs_and_returns_outputs_downstream() {
             .unwrap();
         inputs_kind.add_data_port("x", ValueType::single(BaseType::Float));
         inputs_kind.add_data_port("gain", ValueType::single(BaseType::Float));
-        sub_graph.refresh_node(&inputs_key);
+        sub_graph.refresh_node(&inputs_id);
 
         let outputs_kind = sub_graph
             .nodes
-            .get_mut(&outputs_key)
+            .get_mut(&outputs_id)
             .unwrap()
             .kind
             .as_any_mut()
             .downcast_mut::<OutputsNode>()
             .unwrap();
         outputs_kind.add_data_port("result", ValueType::single(BaseType::Float));
-        sub_graph.refresh_node(&outputs_key);
+        sub_graph.refresh_node(&outputs_id);
 
-        let inputs_handle = sub_graph.get_node_handle(inputs_key);
-        let outputs_handle = sub_graph.get_node_handle(outputs_key);
+        let inputs_handle = sub_graph.get_node_handle(inputs_id);
+        let outputs_handle = sub_graph.get_node_handle(outputs_id);
         let formula = sub_graph.add_node(FormulaNode::from_expression("x * gain + 1"), None);
 
         sub_graph
             .add_connection(
-                &inputs_handle.output_port_keys[0],
-                &outputs_handle.input_port_keys[0],
+                &inputs_handle.output_port_ids[0],
+                &outputs_handle.input_port_ids[0],
             )
             .unwrap();
         sub_graph
             .add_connection(
-                &inputs_handle.output_port_keys[1],
-                &formula.input_port_keys[0],
+                &inputs_handle.output_port_ids[1],
+                &formula.input_port_ids[0],
             )
             .unwrap();
         sub_graph
             .add_connection(
-                &inputs_handle.output_port_keys[2],
-                &formula.input_port_keys[1],
+                &inputs_handle.output_port_ids[2],
+                &formula.input_port_ids[1],
             )
             .unwrap();
         sub_graph
             .add_connection(
-                &formula.output_port_keys[0],
-                &outputs_handle.input_port_keys[1],
+                &formula.output_port_ids[0],
+                &outputs_handle.input_port_ids[1],
             )
             .unwrap();
 
@@ -131,25 +131,25 @@ fn sub_graph_passes_inputs_and_returns_outputs_downstream() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = entry.get_node_handle(entry.start_node_key);
+        let start = entry.get_node_handle(entry.start_node_id);
         let sub_handle = entry.add_node(sub_graph_node, None);
         let print = entry.add_node(PrintNode, None);
 
         entry
-            .set_port_value(sub_handle.input_port_keys[1], Value::Float(4.0))
+            .set_port_value(sub_handle.input_port_ids[1], Value::Float(4.0))
             .unwrap();
         entry
-            .set_port_value(sub_handle.input_port_keys[2], Value::Float(2.5))
+            .set_port_value(sub_handle.input_port_ids[2], Value::Float(2.5))
             .unwrap();
 
         entry
-            .add_connection(&start.output_port_keys[0], &sub_handle.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &sub_handle.input_port_ids[0])
             .unwrap();
         entry
-            .add_connection(&sub_handle.output_port_keys[0], &print.input_port_keys[0])
+            .add_connection(&sub_handle.output_port_ids[0], &print.input_port_ids[0])
             .unwrap();
         entry
-            .add_connection(&sub_handle.output_port_keys[1], &print.input_port_keys[1])
+            .add_connection(&sub_handle.output_port_ids[1], &print.input_port_ids[1])
             .unwrap();
     }
 
@@ -168,43 +168,43 @@ fn sub_graph_executes_synchronously_inside_ranged_loop() {
 
     let sub_graph_node = {
         let sub_graph = project.assets.get_node_graph_mut(&double_graph_id).unwrap();
-        let inputs_key = sub_graph.start_node_key;
-        let outputs_key = sub_graph.end_node_key.unwrap();
+        let inputs_id = sub_graph.start_node_id;
+        let outputs_id = sub_graph.end_node_id.unwrap();
 
         sub_graph
             .nodes
-            .get_mut(&inputs_key)
+            .get_mut(&inputs_id)
             .unwrap()
             .kind
             .as_any_mut()
             .downcast_mut::<InputsNode>()
             .unwrap()
             .add_data_port("n", ValueType::single(BaseType::Integer));
-        sub_graph.refresh_node(&inputs_key);
+        sub_graph.refresh_node(&inputs_id);
 
         sub_graph
             .nodes
-            .get_mut(&outputs_key)
+            .get_mut(&outputs_id)
             .unwrap()
             .kind
             .as_any_mut()
             .downcast_mut::<OutputsNode>()
             .unwrap()
             .add_data_port("doubled", ValueType::single(BaseType::Float));
-        sub_graph.refresh_node(&outputs_key);
+        sub_graph.refresh_node(&outputs_id);
 
-        let inputs = sub_graph.get_node_handle(inputs_key);
-        let outputs = sub_graph.get_node_handle(outputs_key);
+        let inputs = sub_graph.get_node_handle(inputs_id);
+        let outputs = sub_graph.get_node_handle(outputs_id);
         let formula = sub_graph.add_node(FormulaNode::from_expression("n * 2"), None);
 
         sub_graph
-            .add_connection(&inputs.output_port_keys[0], &outputs.input_port_keys[0])
+            .add_connection(&inputs.output_port_ids[0], &outputs.input_port_ids[0])
             .unwrap();
         sub_graph
-            .add_connection(&inputs.output_port_keys[1], &formula.input_port_keys[0])
+            .add_connection(&inputs.output_port_ids[1], &formula.input_port_ids[0])
             .unwrap();
         sub_graph
-            .add_connection(&formula.output_port_keys[0], &outputs.input_port_keys[1])
+            .add_connection(&formula.output_port_ids[0], &outputs.input_port_ids[1])
             .unwrap();
 
         SubGraphNode::from(double_graph_id, sub_graph)
@@ -215,35 +215,35 @@ fn sub_graph_executes_synchronously_inside_ranged_loop() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = entry.get_node_handle(entry.start_node_key);
+        let start = entry.get_node_handle(entry.start_node_id);
         let loop_node = entry.add_node(LoopNode::ranged(), None);
         let sub = entry.add_node(sub_graph_node, None);
         let print = entry.add_node(PrintNode, None);
 
         entry
-            .set_port_value(loop_node.input_port_keys[1], Value::Integer(1))
+            .set_port_value(loop_node.input_port_ids[1], Value::Integer(1))
             .unwrap();
         entry
-            .set_port_value(loop_node.input_port_keys[2], Value::Integer(1))
+            .set_port_value(loop_node.input_port_ids[2], Value::Integer(1))
             .unwrap();
         entry
-            .set_port_value(loop_node.input_port_keys[3], Value::Integer(4))
+            .set_port_value(loop_node.input_port_ids[3], Value::Integer(4))
             .unwrap();
 
         entry
-            .add_connection(&start.output_port_keys[0], &loop_node.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &loop_node.input_port_ids[0])
             .unwrap();
         entry
-            .add_connection(&loop_node.output_port_keys[0], &sub.input_port_keys[0])
+            .add_connection(&loop_node.output_port_ids[0], &sub.input_port_ids[0])
             .unwrap();
         entry
-            .add_connection(&loop_node.output_port_keys[2], &sub.input_port_keys[1])
+            .add_connection(&loop_node.output_port_ids[2], &sub.input_port_ids[1])
             .unwrap();
         entry
-            .add_connection(&sub.output_port_keys[0], &print.input_port_keys[0])
+            .add_connection(&sub.output_port_ids[0], &print.input_port_ids[0])
             .unwrap();
         entry
-            .add_connection(&sub.output_port_keys[1], &print.input_port_keys[1])
+            .add_connection(&sub.output_port_ids[1], &print.input_port_ids[1])
             .unwrap();
     }
 
@@ -262,34 +262,34 @@ fn forked_consumer_samples_execution_producer_without_recompiling_it() {
 
     let sub_graph_node = {
         let sub = project.assets.get_node_graph_mut(&echo_id).unwrap();
-        let inputs_key = sub.start_node_key;
-        let outputs_key = sub.end_node_key.unwrap();
+        let inputs_id = sub.start_node_id;
+        let outputs_id = sub.end_node_id.unwrap();
 
         sub.nodes
-            .get_mut(&inputs_key)
+            .get_mut(&inputs_id)
             .unwrap()
             .kind
             .as_any_mut()
             .downcast_mut::<InputsNode>()
             .unwrap()
             .add_data_port("value", ValueType::single(BaseType::Integer));
-        sub.refresh_node(&inputs_key);
+        sub.refresh_node(&inputs_id);
 
         sub.nodes
-            .get_mut(&outputs_key)
+            .get_mut(&outputs_id)
             .unwrap()
             .kind
             .as_any_mut()
             .downcast_mut::<OutputsNode>()
             .unwrap()
             .add_data_port("out", ValueType::single(BaseType::Integer));
-        sub.refresh_node(&outputs_key);
+        sub.refresh_node(&outputs_id);
 
-        let inputs = sub.get_node_handle(inputs_key);
-        let outputs = sub.get_node_handle(outputs_key);
-        sub.add_connection(&inputs.output_port_keys[0], &outputs.input_port_keys[0])
+        let inputs = sub.get_node_handle(inputs_id);
+        let outputs = sub.get_node_handle(outputs_id);
+        sub.add_connection(&inputs.output_port_ids[0], &outputs.input_port_ids[0])
             .unwrap();
-        sub.add_connection(&inputs.output_port_keys[1], &outputs.input_port_keys[1])
+        sub.add_connection(&inputs.output_port_ids[1], &outputs.input_port_ids[1])
             .unwrap();
 
         SubGraphNode::from(echo_id, sub)
@@ -300,53 +300,50 @@ fn forked_consumer_samples_execution_producer_without_recompiling_it() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = entry.get_node_handle(entry.start_node_key);
+        let start = entry.get_node_handle(entry.start_node_id);
         let producer_loop = entry.add_node(LoopNode::ranged(), None);
         let loop_print = entry.add_node(PrintNode, None);
         let consumer_sub = entry.add_node(sub_graph_node, None);
         let print = entry.add_node(PrintNode, None);
 
         entry
-            .set_port_value(producer_loop.input_port_keys[1], Value::Integer(5))
+            .set_port_value(producer_loop.input_port_ids[1], Value::Integer(5))
             .unwrap();
         entry
-            .set_port_value(producer_loop.input_port_keys[2], Value::Integer(1))
+            .set_port_value(producer_loop.input_port_ids[2], Value::Integer(1))
             .unwrap();
         entry
-            .set_port_value(producer_loop.input_port_keys[3], Value::Integer(6))
+            .set_port_value(producer_loop.input_port_ids[3], Value::Integer(6))
             .unwrap();
         entry
-            .set_port_value(loop_print.input_port_keys[1], Value::Text("tick".into()))
+            .set_port_value(loop_print.input_port_ids[1], Value::Text("tick".into()))
             .unwrap();
 
         // Fork from StartNode to both producer_loop and consumer_sub.
         entry
-            .add_connection(
-                &start.output_port_keys[0],
-                &producer_loop.input_port_keys[0],
-            )
+            .add_connection(&start.output_port_ids[0], &producer_loop.input_port_ids[0])
             .unwrap();
         entry
             .add_connection(
-                &producer_loop.output_port_keys[0],
-                &loop_print.input_port_keys[0],
+                &producer_loop.output_port_ids[0],
+                &loop_print.input_port_ids[0],
             )
             .unwrap();
         entry
-            .add_connection(&start.output_port_keys[0], &consumer_sub.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &consumer_sub.input_port_ids[0])
             .unwrap();
         // Consumer samples producer_loop's data output port across branches.
         entry
             .add_connection(
-                &producer_loop.output_port_keys[2],
-                &consumer_sub.input_port_keys[1],
+                &producer_loop.output_port_ids[2],
+                &consumer_sub.input_port_ids[1],
             )
             .unwrap();
         entry
-            .add_connection(&consumer_sub.output_port_keys[0], &print.input_port_keys[0])
+            .add_connection(&consumer_sub.output_port_ids[0], &print.input_port_ids[0])
             .unwrap();
         entry
-            .add_connection(&consumer_sub.output_port_keys[1], &print.input_port_keys[1])
+            .add_connection(&consumer_sub.output_port_ids[1], &print.input_port_ids[1])
             .unwrap();
     }
 
@@ -381,9 +378,9 @@ fn recursive_sub_graph_halts_with_call_depth_error() {
 
     {
         let sub = project.assets.get_node_graph_mut(&recursive_id).unwrap();
-        let inputs = sub.get_node_handle(sub.start_node_key);
+        let inputs = sub.get_node_handle(sub.start_node_id);
         let call = sub.add_node(self_call.clone(), None);
-        sub.add_connection(&inputs.output_port_keys[0], &call.input_port_keys[0])
+        sub.add_connection(&inputs.output_port_ids[0], &call.input_port_ids[0])
             .unwrap();
     }
 
@@ -392,10 +389,10 @@ fn recursive_sub_graph_halts_with_call_depth_error() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = entry.get_node_handle(entry.start_node_key);
+        let start = entry.get_node_handle(entry.start_node_id);
         let call = entry.add_node(self_call, None);
         entry
-            .add_connection(&start.output_port_keys[0], &call.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &call.input_port_ids[0])
             .unwrap();
     }
 
@@ -422,12 +419,12 @@ fn sub_graph_branch_with_shared_pure_data_node_returns_safely_on_both_paths() {
 
         let sub_node = {
             let sub = project.assets.get_node_graph_mut(&branched_id).unwrap();
-            let inputs_key = sub.start_node_key;
-            let outputs_key = sub.end_node_key.unwrap();
+            let inputs_id = sub.start_node_id;
+            let outputs_id = sub.end_node_id.unwrap();
 
             let inputs_kind = sub
                 .nodes
-                .get_mut(&inputs_key)
+                .get_mut(&inputs_id)
                 .unwrap()
                 .kind
                 .as_any_mut()
@@ -435,46 +432,40 @@ fn sub_graph_branch_with_shared_pure_data_node_returns_safely_on_both_paths() {
                 .unwrap();
             inputs_kind.add_data_port("allow", ValueType::single(BaseType::Bool));
             inputs_kind.add_data_port("x", ValueType::single(BaseType::Float));
-            sub.refresh_node(&inputs_key);
+            sub.refresh_node(&inputs_id);
 
             sub.nodes
-                .get_mut(&outputs_key)
+                .get_mut(&outputs_id)
                 .unwrap()
                 .kind
                 .as_any_mut()
                 .downcast_mut::<OutputsNode>()
                 .unwrap()
                 .add_data_port("doubled", ValueType::single(BaseType::Float));
-            sub.refresh_node(&outputs_key);
+            sub.refresh_node(&outputs_id);
 
-            let inputs = sub.get_node_handle(inputs_key);
-            let outputs = sub.get_node_handle(outputs_key);
+            let inputs = sub.get_node_handle(inputs_id);
+            let outputs = sub.get_node_handle(outputs_id);
             let branch = sub.add_node(BranchNode, None);
             let formula = sub.add_node(FormulaNode::from_expression("x * 2"), None);
             let branch_print = sub.add_node(PrintNode, None);
 
-            sub.add_connection(&inputs.output_port_keys[0], &branch.input_port_keys[0])
+            sub.add_connection(&inputs.output_port_ids[0], &branch.input_port_ids[0])
                 .unwrap();
-            sub.add_connection(&inputs.output_port_keys[1], &branch.input_port_keys[1])
+            sub.add_connection(&inputs.output_port_ids[1], &branch.input_port_ids[1])
                 .unwrap();
-            sub.add_connection(&inputs.output_port_keys[2], &formula.input_port_keys[0])
+            sub.add_connection(&inputs.output_port_ids[2], &formula.input_port_ids[0])
                 .unwrap();
             // True branch pulls `formula` into `branch_print`, while false branch triggers `outputs`
             // directly (testing both that `formula` is still evaluated on the false branch and that
             // untriggered `outputs` on the true branch does not resume the caller).
-            sub.add_connection(
-                &branch.output_port_keys[0],
-                &branch_print.input_port_keys[0],
-            )
-            .unwrap();
-            sub.add_connection(
-                &formula.output_port_keys[0],
-                &branch_print.input_port_keys[1],
-            )
-            .unwrap();
-            sub.add_connection(&branch.output_port_keys[1], &outputs.input_port_keys[0])
+            sub.add_connection(&branch.output_port_ids[0], &branch_print.input_port_ids[0])
                 .unwrap();
-            sub.add_connection(&formula.output_port_keys[0], &outputs.input_port_keys[1])
+            sub.add_connection(&formula.output_port_ids[0], &branch_print.input_port_ids[1])
+                .unwrap();
+            sub.add_connection(&branch.output_port_ids[1], &outputs.input_port_ids[0])
+                .unwrap();
+            sub.add_connection(&formula.output_port_ids[0], &outputs.input_port_ids[1])
                 .unwrap();
 
             SubGraphNode::from(branched_id, sub)
@@ -485,24 +476,24 @@ fn sub_graph_branch_with_shared_pure_data_node_returns_safely_on_both_paths() {
                 .assets
                 .get_node_graph_mut(&project.entry_graph)
                 .unwrap();
-            let start = entry.get_node_handle(entry.start_node_key);
+            let start = entry.get_node_handle(entry.start_node_id);
             let call = entry.add_node(sub_node, None);
             let print = entry.add_node(PrintNode, None);
 
             entry
-                .set_port_value(call.input_port_keys[1], Value::Bool(allow_branch))
+                .set_port_value(call.input_port_ids[1], Value::Bool(allow_branch))
                 .unwrap();
             entry
-                .set_port_value(call.input_port_keys[2], Value::Float(7.0))
+                .set_port_value(call.input_port_ids[2], Value::Float(7.0))
                 .unwrap();
             entry
-                .add_connection(&start.output_port_keys[0], &call.input_port_keys[0])
+                .add_connection(&start.output_port_ids[0], &call.input_port_ids[0])
                 .unwrap();
             entry
-                .add_connection(&call.output_port_keys[0], &print.input_port_keys[0])
+                .add_connection(&call.output_port_ids[0], &print.input_port_ids[0])
                 .unwrap();
             entry
-                .add_connection(&call.output_port_keys[1], &print.input_port_keys[1])
+                .add_connection(&call.output_port_ids[1], &print.input_port_ids[1])
                 .unwrap();
         }
 
@@ -524,54 +515,54 @@ fn sync_subgraph_nodes_updates_ports_and_preserves_valid_connections() {
 
     let sub_node = {
         let sub = project.assets.get_node_graph_mut(&sub_id).unwrap();
-        let inputs_key = sub.start_node_key;
+        let inputs_id = sub.start_node_id;
         sub.nodes
-            .get_mut(&inputs_key)
+            .get_mut(&inputs_id)
             .unwrap()
             .kind
             .as_any_mut()
             .downcast_mut::<InputsNode>()
             .unwrap()
             .add_data_port("a", ValueType::single(BaseType::Integer));
-        sub.refresh_node(&inputs_key);
+        sub.refresh_node(&inputs_id);
         SubGraphNode::from(sub_id, sub)
     };
 
-    let sub_node_key = {
+    let sub_node_id = {
         let entry = project
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = entry.get_node_handle(entry.start_node_key);
+        let start = entry.get_node_handle(entry.start_node_id);
         let handle = entry.add_node(sub_node, None);
         entry
-            .add_connection(&start.output_port_keys[0], &handle.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &handle.input_port_ids[0])
             .unwrap();
-        handle.node_key
+        handle.node_id
     };
 
     {
         let sub = project.assets.get_node_graph_mut(&sub_id).unwrap();
-        let inputs_key = sub.start_node_key;
-        let outputs_key = sub.end_node_key.unwrap();
+        let inputs_id = sub.start_node_id;
+        let outputs_id = sub.end_node_id.unwrap();
         sub.nodes
-            .get_mut(&inputs_key)
+            .get_mut(&inputs_id)
             .unwrap()
             .kind
             .as_any_mut()
             .downcast_mut::<InputsNode>()
             .unwrap()
             .add_data_port("b", ValueType::single(BaseType::Float));
-        sub.refresh_node(&inputs_key);
+        sub.refresh_node(&inputs_id);
         sub.nodes
-            .get_mut(&outputs_key)
+            .get_mut(&outputs_id)
             .unwrap()
             .kind
             .as_any_mut()
             .downcast_mut::<OutputsNode>()
             .unwrap()
             .add_data_port("out", ValueType::single(BaseType::Text));
-        sub.refresh_node(&outputs_key);
+        sub.refresh_node(&outputs_id);
     }
 
     project.assets.modified_assets.clear();
@@ -585,16 +576,16 @@ fn sync_subgraph_nodes_updates_ports_and_preserves_valid_connections() {
     );
 
     let entry = project.assets.get_node_graph(&project.entry_graph).unwrap();
-    let synced_node = &entry.nodes[&sub_node_key];
+    let synced_node = &entry.nodes[&sub_node_id];
     // Exec + a + b
-    assert_eq!(synced_node.input_port_keys.len(), 3);
+    assert_eq!(synced_node.input_port_ids.len(), 3);
     // Exec + out
-    assert_eq!(synced_node.output_port_keys.len(), 2);
+    assert_eq!(synced_node.output_port_ids.len(), 2);
     // Existing exec connection is preserved
     assert!(
         entry
             .connections_in
-            .contains_key(&synced_node.input_port_keys[0])
+            .contains_key(&synced_node.input_port_ids[0])
     );
 }
 
@@ -615,26 +606,24 @@ fn compiling_sub_graph_as_entry_graph_returns_clear_error() {
 #[test]
 fn node_graph_json_roundtrip_preserves_inputs_and_outputs_nodes() {
     let mut graph = NodeGraph::new_sub_graph("roundtrip");
-    let inputs_key = graph.start_node_key;
+    let inputs_id = graph.start_node_id;
     graph
         .nodes
-        .get_mut(&inputs_key)
+        .get_mut(&inputs_id)
         .unwrap()
         .kind
         .as_any_mut()
         .downcast_mut::<InputsNode>()
         .unwrap()
         .add_data_port("label", ValueType::single(BaseType::Text));
-    graph.refresh_node(&inputs_key);
+    graph.refresh_node(&inputs_id);
 
     let json = graph.to_json();
     let restored = NodeGraph::from_json(&json).unwrap();
     assert!(!restored.is_entry_graph());
-    assert_eq!(restored.end_node_key, graph.end_node_key);
+    assert_eq!(restored.end_node_id, graph.end_node_id);
     assert_eq!(
-        restored
-            .get_node_output_ports(restored.start_node_key)
-            .len(),
+        restored.get_node_output_ports(restored.start_node_id).len(),
         2
     );
 }
@@ -649,85 +638,85 @@ fn renaming_interface_ports_preserves_internal_and_external_connections() {
 
     let (sub_node, internal_formula_in, internal_outputs_in) = {
         let sub = project.assets.get_node_graph_mut(&sub_id).unwrap();
-        let inputs_key = sub.start_node_key;
-        let outputs_key = sub.end_node_key.unwrap();
+        let inputs_id = sub.start_node_id;
+        let outputs_id = sub.end_node_id.unwrap();
 
         sub.nodes
-            .get_mut(&inputs_key)
+            .get_mut(&inputs_id)
             .unwrap()
             .kind
             .as_any_mut()
             .downcast_mut::<InputsNode>()
             .unwrap()
             .add_data_port("input_1", ValueType::single(BaseType::Float));
-        sub.refresh_node(&inputs_key);
+        sub.refresh_node(&inputs_id);
 
         sub.nodes
-            .get_mut(&outputs_key)
+            .get_mut(&outputs_id)
             .unwrap()
             .kind
             .as_any_mut()
             .downcast_mut::<OutputsNode>()
             .unwrap()
             .add_data_port("output_1", ValueType::single(BaseType::Float));
-        sub.refresh_node(&outputs_key);
+        sub.refresh_node(&outputs_id);
 
-        let inputs = sub.get_node_handle(inputs_key);
-        let outputs = sub.get_node_handle(outputs_key);
+        let inputs = sub.get_node_handle(inputs_id);
+        let outputs = sub.get_node_handle(outputs_id);
         let formula = sub.add_node(FormulaNode::from_expression("x * 2"), None);
 
-        sub.add_connection(&inputs.output_port_keys[0], &outputs.input_port_keys[0])
+        sub.add_connection(&inputs.output_port_ids[0], &outputs.input_port_ids[0])
             .unwrap();
-        sub.add_connection(&inputs.output_port_keys[1], &formula.input_port_keys[0])
+        sub.add_connection(&inputs.output_port_ids[1], &formula.input_port_ids[0])
             .unwrap();
-        sub.add_connection(&formula.output_port_keys[0], &outputs.input_port_keys[1])
+        sub.add_connection(&formula.output_port_ids[0], &outputs.input_port_ids[1])
             .unwrap();
 
         (
             SubGraphNode::from(sub_id, sub),
-            formula.input_port_keys[0],
-            outputs.input_port_keys[1],
+            formula.input_port_ids[0],
+            outputs.input_port_ids[1],
         )
     };
 
-    let (sub_node_key, external_input_port, external_print_in) = {
+    let (sub_node_id, external_input_port, external_print_in) = {
         let entry = project
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = entry.get_node_handle(entry.start_node_key);
+        let start = entry.get_node_handle(entry.start_node_id);
         let source = entry.add_node(FormulaNode::from_expression("5"), None);
         let call = entry.add_node(sub_node, None);
         let print = entry.add_node(PrintNode, None);
 
         entry
-            .add_connection(&start.output_port_keys[0], &call.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &call.input_port_ids[0])
             .unwrap();
         entry
-            .add_connection(&source.output_port_keys[0], &call.input_port_keys[1])
+            .add_connection(&source.output_port_ids[0], &call.input_port_ids[1])
             .unwrap();
         entry
-            .add_connection(&call.output_port_keys[0], &print.input_port_keys[0])
+            .add_connection(&call.output_port_ids[0], &print.input_port_ids[0])
             .unwrap();
         entry
-            .add_connection(&call.output_port_keys[1], &print.input_port_keys[1])
+            .add_connection(&call.output_port_ids[1], &print.input_port_ids[1])
             .unwrap();
 
         (
-            call.node_key,
-            call.input_port_keys[1],
-            print.input_port_keys[1],
+            call.node_id,
+            call.input_port_ids[1],
+            print.input_port_ids[1],
         )
     };
 
     // Rename `input_1` -> `imu` and `output_1` -> `cmd` in place.
     {
         let sub = project.assets.get_node_graph_mut(&sub_id).unwrap();
-        let inputs_key = sub.start_node_key;
-        let outputs_key = sub.end_node_key.unwrap();
+        let inputs_id = sub.start_node_id;
+        let outputs_id = sub.end_node_id.unwrap();
 
         sub.nodes
-            .get_mut(&inputs_key)
+            .get_mut(&inputs_id)
             .unwrap()
             .kind
             .as_any_mut()
@@ -735,10 +724,10 @@ fn renaming_interface_ports_preserves_internal_and_external_connections() {
             .unwrap()
             .ports[0]
             .name = "imu".to_string();
-        sub.refresh_node(&inputs_key);
+        sub.refresh_node(&inputs_id);
 
         sub.nodes
-            .get_mut(&outputs_key)
+            .get_mut(&outputs_id)
             .unwrap()
             .kind
             .as_any_mut()
@@ -746,7 +735,7 @@ fn renaming_interface_ports_preserves_internal_and_external_connections() {
             .unwrap()
             .ports[0]
             .name = "cmd".to_string();
-        sub.refresh_node(&outputs_key);
+        sub.refresh_node(&outputs_id);
     }
 
     project.assets.modified_assets.clear();
@@ -761,25 +750,25 @@ fn renaming_interface_ports_preserves_internal_and_external_connections() {
 
     // Internal connections and renamed port names are preserved.
     let sub = project.assets.get_node_graph(&sub_id).unwrap();
-    let inputs_port_key = sub.nodes[&sub.start_node_key].output_port_keys[1];
-    assert_eq!(sub.ports[&inputs_port_key].name, "imu");
+    let inputs_port_id = sub.nodes[&sub.start_node_id].output_port_ids[1];
+    assert_eq!(sub.ports[&inputs_port_id].name, "imu");
     assert_eq!(
         sub.connections_in.get(&internal_formula_in),
-        Some(&inputs_port_key)
+        Some(&inputs_port_id)
     );
     assert_eq!(sub.ports[&internal_outputs_in].name, "cmd");
     assert!(sub.connections_in.contains_key(&internal_outputs_in));
 
     // External SubGraphNode connections and renamed port names are preserved.
     let entry = project.assets.get_node_graph(&project.entry_graph).unwrap();
-    let synced_call = &entry.nodes[&sub_node_key];
-    assert_eq!(synced_call.input_port_keys[1], external_input_port);
+    let synced_call = &entry.nodes[&sub_node_id];
+    assert_eq!(synced_call.input_port_ids[1], external_input_port);
     assert_eq!(entry.ports[&external_input_port].name, "imu");
     assert!(entry.connections_in.contains_key(&external_input_port));
-    assert_eq!(entry.ports[&synced_call.output_port_keys[1]].name, "cmd");
+    assert_eq!(entry.ports[&synced_call.output_port_ids[1]].name, "cmd");
     assert_eq!(
         entry.connections_in.get(&external_print_in),
-        Some(&synced_call.output_port_keys[1])
+        Some(&synced_call.output_port_ids[1])
     );
 
     // And the renamed graph still compiles and executes cleanly.
@@ -791,11 +780,11 @@ fn renaming_interface_ports_preserves_internal_and_external_connections() {
 #[test]
 fn duplicate_port_name_rename_preserves_both_wires() {
     let mut graph = NodeGraph::new_sub_graph("dup_rename");
-    let inputs_key = graph.start_node_key;
+    let inputs_id = graph.start_node_id;
     {
         let inputs_kind = graph
             .nodes
-            .get_mut(&inputs_key)
+            .get_mut(&inputs_id)
             .unwrap()
             .kind
             .as_any_mut()
@@ -804,23 +793,23 @@ fn duplicate_port_name_rename_preserves_both_wires() {
         inputs_kind.add_data_port("x", ValueType::single(BaseType::Float));
         inputs_kind.add_data_port("x", ValueType::single(BaseType::Float));
     }
-    graph.refresh_node(&inputs_key);
+    graph.refresh_node(&inputs_id);
 
-    let inputs = graph.get_node_handle(inputs_key);
-    let port_1 = inputs.output_port_keys[1];
-    let port_2 = inputs.output_port_keys[2];
+    let inputs = graph.get_node_handle(inputs_id);
+    let port_1 = inputs.output_port_ids[1];
+    let port_2 = inputs.output_port_ids[2];
     let formula = graph.add_node(FormulaNode::from_expression("a + b"), None);
     graph
-        .add_connection(&port_1, &formula.input_port_keys[0])
+        .add_connection(&port_1, &formula.input_port_ids[0])
         .unwrap();
     graph
-        .add_connection(&port_2, &formula.input_port_keys[1])
+        .add_connection(&port_2, &formula.input_port_ids[1])
         .unwrap();
 
     // Rename slot 1 (`x` -> `y`) while slot 2 keeps name `x`.
     graph
         .nodes
-        .get_mut(&inputs_key)
+        .get_mut(&inputs_id)
         .unwrap()
         .kind
         .as_any_mut()
@@ -828,19 +817,19 @@ fn duplicate_port_name_rename_preserves_both_wires() {
         .unwrap()
         .ports[0]
         .name = "y".to_string();
-    graph.refresh_node(&inputs_key);
+    graph.refresh_node(&inputs_id);
 
-    let updated = &graph.nodes[&inputs_key].output_port_keys;
+    let updated = &graph.nodes[&inputs_id].output_port_ids;
     assert_eq!(updated[1], port_1);
     assert_eq!(updated[2], port_2);
     assert_eq!(graph.ports[&port_1].name, "y");
     assert_eq!(graph.ports[&port_2].name, "x");
     assert_eq!(
-        graph.connections_in.get(&formula.input_port_keys[0]),
+        graph.connections_in.get(&formula.input_port_ids[0]),
         Some(&port_1)
     );
     assert_eq!(
-        graph.connections_in.get(&formula.input_port_keys[1]),
+        graph.connections_in.get(&formula.input_port_ids[1]),
         Some(&port_2)
     );
 }
@@ -855,25 +844,25 @@ fn sub_graph_compile_rejects_stale_port_type_mismatch() {
 
     let stale_sub_node = {
         let sub = project.assets.get_node_graph_mut(&sub_id).unwrap();
-        let inputs_key = sub.start_node_key;
+        let inputs_id = sub.start_node_id;
         sub.nodes
-            .get_mut(&inputs_key)
+            .get_mut(&inputs_id)
             .unwrap()
             .kind
             .as_any_mut()
             .downcast_mut::<InputsNode>()
             .unwrap()
             .add_data_port("x", ValueType::single(BaseType::Integer));
-        sub.refresh_node(&inputs_key);
+        sub.refresh_node(&inputs_id);
         SubGraphNode::from(sub_id, sub)
     };
 
     // Mutate target subgraph port type to Text without syncing caller.
     {
         let sub = project.assets.get_node_graph_mut(&sub_id).unwrap();
-        let inputs_key = sub.start_node_key;
+        let inputs_id = sub.start_node_id;
         sub.nodes
-            .get_mut(&inputs_key)
+            .get_mut(&inputs_id)
             .unwrap()
             .kind
             .as_any_mut()
@@ -881,7 +870,7 @@ fn sub_graph_compile_rejects_stale_port_type_mismatch() {
             .unwrap()
             .ports[0]
             .compatible_types = vec![ValueType::single(BaseType::Text)];
-        sub.refresh_node(&inputs_key);
+        sub.refresh_node(&inputs_id);
     }
 
     {
@@ -889,10 +878,10 @@ fn sub_graph_compile_rejects_stale_port_type_mismatch() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = entry.get_node_handle(entry.start_node_key);
+        let start = entry.get_node_handle(entry.start_node_id);
         let call = entry.add_node(stale_sub_node, None);
         entry
-            .add_connection(&start.output_port_keys[0], &call.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &call.input_port_ids[0])
             .unwrap();
     }
 
@@ -911,54 +900,54 @@ fn zero_iteration_loop_with_shared_pure_data_node_returns_safely() {
 
     let sub_node = {
         let sub = project.assets.get_node_graph_mut(&sub_id).unwrap();
-        let inputs_key = sub.start_node_key;
-        let outputs_key = sub.end_node_key.unwrap();
+        let inputs_id = sub.start_node_id;
+        let outputs_id = sub.end_node_id.unwrap();
 
         sub.nodes
-            .get_mut(&inputs_key)
+            .get_mut(&inputs_id)
             .unwrap()
             .kind
             .as_any_mut()
             .downcast_mut::<InputsNode>()
             .unwrap()
             .add_data_port("x", ValueType::single(BaseType::Float));
-        sub.refresh_node(&inputs_key);
+        sub.refresh_node(&inputs_id);
 
         sub.nodes
-            .get_mut(&outputs_key)
+            .get_mut(&outputs_id)
             .unwrap()
             .kind
             .as_any_mut()
             .downcast_mut::<OutputsNode>()
             .unwrap()
             .add_data_port("out", ValueType::single(BaseType::Float));
-        sub.refresh_node(&outputs_key);
+        sub.refresh_node(&outputs_id);
 
-        let inputs = sub.get_node_handle(inputs_key);
-        let outputs = sub.get_node_handle(outputs_key);
+        let inputs = sub.get_node_handle(inputs_id);
+        let outputs = sub.get_node_handle(outputs_id);
         let loop_node = sub.add_node(LoopNode::ranged(), None);
         let formula = sub.add_node(FormulaNode::from_expression("x + 3"), None);
         let print = sub.add_node(PrintNode, None);
 
         // 0 iterations: start == stop
-        sub.set_port_value(loop_node.input_port_keys[1], Value::Integer(0))
+        sub.set_port_value(loop_node.input_port_ids[1], Value::Integer(0))
             .unwrap();
-        sub.set_port_value(loop_node.input_port_keys[2], Value::Integer(1))
+        sub.set_port_value(loop_node.input_port_ids[2], Value::Integer(1))
             .unwrap();
-        sub.set_port_value(loop_node.input_port_keys[3], Value::Integer(0))
+        sub.set_port_value(loop_node.input_port_ids[3], Value::Integer(0))
             .unwrap();
 
-        sub.add_connection(&inputs.output_port_keys[0], &loop_node.input_port_keys[0])
+        sub.add_connection(&inputs.output_port_ids[0], &loop_node.input_port_ids[0])
             .unwrap();
-        sub.add_connection(&inputs.output_port_keys[0], &outputs.input_port_keys[0])
+        sub.add_connection(&inputs.output_port_ids[0], &outputs.input_port_ids[0])
             .unwrap();
-        sub.add_connection(&inputs.output_port_keys[1], &formula.input_port_keys[0])
+        sub.add_connection(&inputs.output_port_ids[1], &formula.input_port_ids[0])
             .unwrap();
-        sub.add_connection(&loop_node.output_port_keys[0], &print.input_port_keys[0])
+        sub.add_connection(&loop_node.output_port_ids[0], &print.input_port_ids[0])
             .unwrap();
-        sub.add_connection(&formula.output_port_keys[0], &print.input_port_keys[1])
+        sub.add_connection(&formula.output_port_ids[0], &print.input_port_ids[1])
             .unwrap();
-        sub.add_connection(&formula.output_port_keys[0], &outputs.input_port_keys[1])
+        sub.add_connection(&formula.output_port_ids[0], &outputs.input_port_ids[1])
             .unwrap();
 
         SubGraphNode::from(sub_id, sub)
@@ -969,21 +958,21 @@ fn zero_iteration_loop_with_shared_pure_data_node_returns_safely() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = entry.get_node_handle(entry.start_node_key);
+        let start = entry.get_node_handle(entry.start_node_id);
         let call = entry.add_node(sub_node, None);
         let print = entry.add_node(PrintNode, None);
 
         entry
-            .set_port_value(call.input_port_keys[1], Value::Float(9.0))
+            .set_port_value(call.input_port_ids[1], Value::Float(9.0))
             .unwrap();
         entry
-            .add_connection(&start.output_port_keys[0], &call.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &call.input_port_ids[0])
             .unwrap();
         entry
-            .add_connection(&call.output_port_keys[0], &print.input_port_keys[0])
+            .add_connection(&call.output_port_ids[0], &print.input_port_ids[0])
             .unwrap();
         entry
-            .add_connection(&call.output_port_keys[1], &print.input_port_keys[1])
+            .add_connection(&call.output_port_ids[1], &print.input_port_ids[1])
             .unwrap();
     }
 
@@ -1002,14 +991,14 @@ fn calling_legacy_graph_without_end_node_resumes_caller() {
 
     let sub_node = {
         let legacy = project.assets.get_node_graph_mut(&legacy_id).unwrap();
-        assert!(legacy.end_node_key.is_none());
-        let start = legacy.get_node_handle(legacy.start_node_key);
+        assert!(legacy.end_node_id.is_none());
+        let start = legacy.get_node_handle(legacy.start_node_id);
         let print = legacy.add_node(PrintNode, None);
         legacy
-            .set_port_value(print.input_port_keys[1], Value::Text("inside".to_string()))
+            .set_port_value(print.input_port_ids[1], Value::Text("inside".to_string()))
             .unwrap();
         legacy
-            .add_connection(&start.output_port_keys[0], &print.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &print.input_port_ids[0])
             .unwrap();
         SubGraphNode::from(legacy_id, legacy)
     };
@@ -1019,24 +1008,24 @@ fn calling_legacy_graph_without_end_node_resumes_caller() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = entry.get_node_handle(entry.start_node_key);
+        let start = entry.get_node_handle(entry.start_node_id);
         let loop_node = entry.add_node(LoopNode::ranged(), None);
         let call = entry.add_node(sub_node, None);
 
         entry
-            .set_port_value(loop_node.input_port_keys[1], Value::Integer(0))
+            .set_port_value(loop_node.input_port_ids[1], Value::Integer(0))
             .unwrap();
         entry
-            .set_port_value(loop_node.input_port_keys[2], Value::Integer(1))
+            .set_port_value(loop_node.input_port_ids[2], Value::Integer(1))
             .unwrap();
         entry
-            .set_port_value(loop_node.input_port_keys[3], Value::Integer(2))
+            .set_port_value(loop_node.input_port_ids[3], Value::Integer(2))
             .unwrap();
         entry
-            .add_connection(&start.output_port_keys[0], &loop_node.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &loop_node.input_port_ids[0])
             .unwrap();
         entry
-            .add_connection(&loop_node.output_port_keys[0], &call.input_port_keys[0])
+            .add_connection(&loop_node.output_port_ids[0], &call.input_port_ids[0])
             .unwrap();
     }
 
@@ -1055,21 +1044,21 @@ fn sequence_node_runs_steps_in_order_before_triggering_outputs() {
 
     let sub_node = {
         let sub = project.assets.get_node_graph_mut(&sub_id).unwrap();
-        let inputs_key = sub.start_node_key;
-        let outputs_key = sub.end_node_key.unwrap();
+        let inputs_id = sub.start_node_id;
+        let outputs_id = sub.end_node_id.unwrap();
 
         sub.nodes
-            .get_mut(&outputs_key)
+            .get_mut(&outputs_id)
             .unwrap()
             .kind
             .as_any_mut()
             .downcast_mut::<OutputsNode>()
             .unwrap()
             .add_data_port("result", ValueType::single(BaseType::Integer));
-        sub.refresh_node(&outputs_key);
+        sub.refresh_node(&outputs_id);
 
-        let inputs = sub.get_node_handle(inputs_key);
-        let outputs = sub.get_node_handle(outputs_key);
+        let inputs = sub.get_node_handle(inputs_id);
+        let outputs = sub.get_node_handle(outputs_id);
         let mut sequence_kind = SequenceNode::new();
         sequence_kind.add_step("finish");
         let sequence = sub.add_node(sequence_kind, None);
@@ -1077,37 +1066,31 @@ fn sequence_node_runs_steps_in_order_before_triggering_outputs() {
         let loop_print = sub.add_node(PrintNode, None);
         let after_print = sub.add_node(PrintNode, None);
 
-        sub.set_port_value(loop_node.input_port_keys[1], Value::Integer(0))
+        sub.set_port_value(loop_node.input_port_ids[1], Value::Integer(0))
             .unwrap();
-        sub.set_port_value(loop_node.input_port_keys[2], Value::Integer(1))
+        sub.set_port_value(loop_node.input_port_ids[2], Value::Integer(1))
             .unwrap();
-        sub.set_port_value(loop_node.input_port_keys[3], Value::Integer(2))
+        sub.set_port_value(loop_node.input_port_ids[3], Value::Integer(2))
             .unwrap();
-        sub.set_port_value(loop_print.input_port_keys[1], Value::Text("loop".into()))
+        sub.set_port_value(loop_print.input_port_ids[1], Value::Text("loop".into()))
             .unwrap();
         sub.set_port_value(
-            after_print.input_port_keys[1],
+            after_print.input_port_ids[1],
             Value::Text("after_loop".into()),
         )
         .unwrap();
-        sub.set_port_value(outputs.input_port_keys[1], Value::Integer(42))
+        sub.set_port_value(outputs.input_port_ids[1], Value::Integer(42))
             .unwrap();
 
-        sub.add_connection(&inputs.output_port_keys[0], &sequence.input_port_keys[0])
+        sub.add_connection(&inputs.output_port_ids[0], &sequence.input_port_ids[0])
             .unwrap();
-        sub.add_connection(&sequence.output_port_keys[0], &loop_node.input_port_keys[0])
+        sub.add_connection(&sequence.output_port_ids[0], &loop_node.input_port_ids[0])
             .unwrap();
-        sub.add_connection(
-            &loop_node.output_port_keys[0],
-            &loop_print.input_port_keys[0],
-        )
-        .unwrap();
-        sub.add_connection(
-            &sequence.output_port_keys[1],
-            &after_print.input_port_keys[0],
-        )
-        .unwrap();
-        sub.add_connection(&sequence.output_port_keys[2], &outputs.input_port_keys[0])
+        sub.add_connection(&loop_node.output_port_ids[0], &loop_print.input_port_ids[0])
+            .unwrap();
+        sub.add_connection(&sequence.output_port_ids[1], &after_print.input_port_ids[0])
+            .unwrap();
+        sub.add_connection(&sequence.output_port_ids[2], &outputs.input_port_ids[0])
             .unwrap();
 
         SubGraphNode::from(sub_id, sub)
@@ -1118,18 +1101,18 @@ fn sequence_node_runs_steps_in_order_before_triggering_outputs() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = entry.get_node_handle(entry.start_node_key);
+        let start = entry.get_node_handle(entry.start_node_id);
         let call = entry.add_node(sub_node, None);
         let caller_print = entry.add_node(PrintNode, None);
 
         entry
-            .add_connection(&start.output_port_keys[0], &call.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &call.input_port_ids[0])
             .unwrap();
         entry
-            .add_connection(&call.output_port_keys[0], &caller_print.input_port_keys[0])
+            .add_connection(&call.output_port_ids[0], &caller_print.input_port_ids[0])
             .unwrap();
         entry
-            .add_connection(&call.output_port_keys[1], &caller_print.input_port_keys[1])
+            .add_connection(&call.output_port_ids[1], &caller_print.input_port_ids[1])
             .unwrap();
     }
 
@@ -1146,7 +1129,7 @@ fn sequence_node_removing_middle_step_preserves_remaining_wires() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = entry.get_node_handle(entry.start_node_key);
+        let start = entry.get_node_handle(entry.start_node_id);
         let mut sequence_kind = SequenceNode::new();
         sequence_kind.add_step("step_3");
         let sequence = entry.add_node(sequence_kind, None);
@@ -1155,31 +1138,31 @@ fn sequence_node_removing_middle_step_preserves_remaining_wires() {
         let print_3 = entry.add_node(PrintNode, None);
 
         entry
-            .set_port_value(print_1.input_port_keys[1], Value::Text("first".into()))
+            .set_port_value(print_1.input_port_ids[1], Value::Text("first".into()))
             .unwrap();
         entry
-            .set_port_value(print_2.input_port_keys[1], Value::Text("second".into()))
+            .set_port_value(print_2.input_port_ids[1], Value::Text("second".into()))
             .unwrap();
         entry
-            .set_port_value(print_3.input_port_keys[1], Value::Text("third".into()))
+            .set_port_value(print_3.input_port_ids[1], Value::Text("third".into()))
             .unwrap();
 
         entry
-            .add_connection(&start.output_port_keys[0], &sequence.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &sequence.input_port_ids[0])
             .unwrap();
         entry
-            .add_connection(&sequence.output_port_keys[0], &print_1.input_port_keys[0])
+            .add_connection(&sequence.output_port_ids[0], &print_1.input_port_ids[0])
             .unwrap();
         entry
-            .add_connection(&sequence.output_port_keys[1], &print_2.input_port_keys[0])
+            .add_connection(&sequence.output_port_ids[1], &print_2.input_port_ids[0])
             .unwrap();
         entry
-            .add_connection(&sequence.output_port_keys[2], &print_3.input_port_keys[0])
+            .add_connection(&sequence.output_port_ids[2], &print_3.input_port_ids[0])
             .unwrap();
 
         entry
             .nodes
-            .get_mut(&sequence.node_key)
+            .get_mut(&sequence.node_id)
             .unwrap()
             .kind
             .as_any_mut()
@@ -1187,7 +1170,7 @@ fn sequence_node_removing_middle_step_preserves_remaining_wires() {
             .unwrap()
             .ports
             .remove(1);
-        entry.refresh_node(&sequence.node_key);
+        entry.refresh_node(&sequence.node_id);
     }
 
     let (outputs, error) = run_project(&mut project);
@@ -1203,36 +1186,36 @@ fn end_node_stops_entry_graph_early_inside_loop() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = entry.get_node_handle(entry.start_node_key);
+        let start = entry.get_node_handle(entry.start_node_id);
         let loop_node = entry.add_node(LoopNode::ranged(), None);
         let sequence = entry.add_node(SequenceNode::new(), None);
         let print = entry.add_node(PrintNode, None);
         let end_node = entry.add_node(EndNode, None);
 
         entry
-            .set_port_value(loop_node.input_port_keys[1], Value::Integer(0))
+            .set_port_value(loop_node.input_port_ids[1], Value::Integer(0))
             .unwrap();
         entry
-            .set_port_value(loop_node.input_port_keys[2], Value::Integer(1))
+            .set_port_value(loop_node.input_port_ids[2], Value::Integer(1))
             .unwrap();
         entry
-            .set_port_value(loop_node.input_port_keys[3], Value::Integer(5))
+            .set_port_value(loop_node.input_port_ids[3], Value::Integer(5))
             .unwrap();
 
         entry
-            .add_connection(&start.output_port_keys[0], &loop_node.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &loop_node.input_port_ids[0])
             .unwrap();
         entry
-            .add_connection(&loop_node.output_port_keys[0], &sequence.input_port_keys[0])
+            .add_connection(&loop_node.output_port_ids[0], &sequence.input_port_ids[0])
             .unwrap();
         entry
-            .add_connection(&sequence.output_port_keys[0], &print.input_port_keys[0])
+            .add_connection(&sequence.output_port_ids[0], &print.input_port_ids[0])
             .unwrap();
         entry
-            .add_connection(&loop_node.output_port_keys[2], &print.input_port_keys[1])
+            .add_connection(&loop_node.output_port_ids[2], &print.input_port_ids[1])
             .unwrap();
         entry
-            .add_connection(&sequence.output_port_keys[1], &end_node.input_port_keys[0])
+            .add_connection(&sequence.output_port_ids[1], &end_node.input_port_ids[0])
             .unwrap();
     }
 
@@ -1251,26 +1234,26 @@ fn end_node_stops_sub_graph_early_with_default_outputs() {
 
     let sub_node = {
         let sub = project.assets.get_node_graph_mut(&sub_id).unwrap();
-        let inputs_key = sub.start_node_key;
-        let outputs_key = sub.end_node_key.unwrap();
+        let inputs_id = sub.start_node_id;
+        let outputs_id = sub.end_node_id.unwrap();
 
         sub.nodes
-            .get_mut(&outputs_key)
+            .get_mut(&outputs_id)
             .unwrap()
             .kind
             .as_any_mut()
             .downcast_mut::<OutputsNode>()
             .unwrap()
             .add_data_port("value", ValueType::single(BaseType::Integer));
-        sub.refresh_node(&outputs_key);
+        sub.refresh_node(&outputs_id);
 
-        let inputs = sub.get_node_handle(inputs_key);
-        let outputs = sub.get_node_handle(outputs_key);
+        let inputs = sub.get_node_handle(inputs_id);
+        let outputs = sub.get_node_handle(outputs_id);
         let end_node = sub.add_node(EndNode, None);
 
-        sub.set_port_value(outputs.input_port_keys[1], Value::Integer(7))
+        sub.set_port_value(outputs.input_port_ids[1], Value::Integer(7))
             .unwrap();
-        sub.add_connection(&inputs.output_port_keys[0], &end_node.input_port_keys[0])
+        sub.add_connection(&inputs.output_port_ids[0], &end_node.input_port_ids[0])
             .unwrap();
 
         SubGraphNode::from(sub_id, sub)
@@ -1281,18 +1264,18 @@ fn end_node_stops_sub_graph_early_with_default_outputs() {
             .assets
             .get_node_graph_mut(&project.entry_graph)
             .unwrap();
-        let start = entry.get_node_handle(entry.start_node_key);
+        let start = entry.get_node_handle(entry.start_node_id);
         let call = entry.add_node(sub_node, None);
         let print = entry.add_node(PrintNode, None);
 
         entry
-            .add_connection(&start.output_port_keys[0], &call.input_port_keys[0])
+            .add_connection(&start.output_port_ids[0], &call.input_port_ids[0])
             .unwrap();
         entry
-            .add_connection(&call.output_port_keys[0], &print.input_port_keys[0])
+            .add_connection(&call.output_port_ids[0], &print.input_port_ids[0])
             .unwrap();
         entry
-            .add_connection(&call.output_port_keys[1], &print.input_port_keys[1])
+            .add_connection(&call.output_port_ids[1], &print.input_port_ids[1])
             .unwrap();
     }
 
