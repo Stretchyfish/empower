@@ -3,8 +3,9 @@ use std::collections::VecDeque;
 use empower_engine::node_graph::node::{
     NodeKind,
     node_kind::{
-        BranchNode, EndNode, FormulaNode, ImageNode, ListNode, LoopNode, NumberNode, PrintNode,
-        ReadFileNode, SequenceNode, SubGraphNode, TextNode, VisualizeNode, WaitNode,
+        BranchNode, EndNode, FormulaNode, GetVariableNode, ImageNode, ListNode, LoopNode,
+        NumberNode, PrintNode, ReadFileNode, SequenceNode, SetVariableNode, SubGraphNode, TextNode,
+        VisualizeNode, WaitNode,
     },
 };
 
@@ -123,6 +124,20 @@ static NODE_CATALOG: &[NodeCatalogEntry] = &[
         keywords: &["img", "picture", "png", "texture", "asset"],
         description: "Outputs an image asset.",
         constructor: || Box::new(ImageNode::new()),
+    },
+    NodeCatalogEntry {
+        name: "Get Variable",
+        category: NodeCategory::Values,
+        keywords: &["var", "variable", "local", "read", "get"],
+        description: "Reads the current value of a graph variable.",
+        constructor: || Box::new(GetVariableNode::new()),
+    },
+    NodeCatalogEntry {
+        name: "Set Variable",
+        category: NodeCategory::Values,
+        keywords: &["var", "variable", "local", "write", "assign", "set"],
+        description: "Updates the value of a graph variable.",
+        constructor: || Box::new(SetVariableNode::new()),
     },
     NodeCatalogEntry {
         name: "Branch",
@@ -948,11 +963,27 @@ mod tests {
         let float_matches = filter_and_order_entries("float");
         assert_eq!(float_matches.first().map(|e| e.name), Some("Number"));
 
+        let var_matches: Vec<_> = filter_and_order_entries("var")
+            .iter()
+            .map(|e| e.name)
+            .collect();
+        assert_eq!(var_matches, vec!["Get Variable", "Set Variable"]);
+
         let values_matches: Vec<_> = filter_and_order_entries("values")
             .iter()
             .map(|e| e.name)
             .collect();
-        assert_eq!(values_matches, vec!["Image", "List", "Number", "Text"]);
+        assert_eq!(
+            values_matches,
+            vec![
+                "Get Variable",
+                "Image",
+                "List",
+                "Number",
+                "Set Variable",
+                "Text"
+            ]
+        );
     }
 
     #[test]

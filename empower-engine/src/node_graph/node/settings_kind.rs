@@ -1,6 +1,9 @@
 use crate::{
     assets::{AssetId, AssetKind},
-    node_graph::port::{PortDefinition, PortDirection, PortKind},
+    node_graph::{
+        port::{PortDefinition, PortDirection, PortKind},
+        variable::VariableReference,
+    },
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -44,6 +47,10 @@ pub enum SettingsKind<'a> {
         value: &'a mut Option<AssetId>,
         kind: AssetKind,
     },
+    Variable {
+        label: &'a str,
+        value: &'a mut Option<VariableReference>,
+    },
     OpenGraph {
         graph_id: AssetId,
     },
@@ -66,6 +73,7 @@ impl SettingsKind<'_> {
             SettingsKind::Slider { .. } => 50.0,
             SettingsKind::Choice { .. } => 50.0,
             SettingsKind::Asset { .. } => 50.0,
+            SettingsKind::Variable { .. } => 50.0,
             SettingsKind::OpenGraph { .. } => 50.0,
             SettingsKind::PortList { .. } => 50.0,
         }

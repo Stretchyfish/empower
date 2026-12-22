@@ -42,6 +42,10 @@ mod number_node;
 pub use number_node::NumberNode;
 mod text_node;
 pub use text_node::TextNode;
+mod get_variable_node;
+pub use get_variable_node::GetVariableNode;
+mod set_variable_node;
+pub use set_variable_node::SetVariableNode;
 
 pub trait NodeKindClone {
     fn clone_box(&self) -> Box<dyn NodeKind>;
