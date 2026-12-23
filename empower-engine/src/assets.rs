@@ -1,12 +1,16 @@
 use std::{
     collections::{HashMap, HashSet},
-    path::{Path, PathBuf},
+    ffi::OsStr,
+    fs,
+    path::{Component, Path, PathBuf},
     str::FromStr,
 };
 
-use crate::node_graph::NodeGraph;
+use crate::{node_graph::NodeGraph, scene::Scene};
 
 pub type AssetId = i32;
+
+const SCENE_FILE_EXTENSION: &str = ".scene";
 
 mod asset_meta;
 pub use asset_meta::AssetMeta;
@@ -23,6 +27,51 @@ pub use loaded_assets::LoadedAssets;
 pub static ROOT_FOLDER_ASSET_ID: AssetId = 1;
 pub static ASSET_FOLDER_ASSET_ID: AssetId = 2;
 
+mod scene_files;
+use scene_files::SceneSave;
+
+fn validate_scene_filename(filename: &str) -> Result<(), String> {
+    if filename.is_empty() {
+        return Err("Scene filename cannot be empty".to_string());
+    }
+    if filename.contains('/') || filename.contains('\\') || filename.chars().any(char::is_control) {
+        return Err(format!(
+            "Scene filename '{}' contains invalid path or control characters",
+            filename
+        ));
+    }
+
+    let Some(stem) = filename.strip_suffix(SCENE_FILE_EXTENSION) else {
+        return Err(format!(
+            "Scene filename '{}' must end with '{}'",
+            filename, SCENE_FILE_EXTENSION
+        ));
+    };
+
+    if stem.trim().is_empty() || stem == "." || stem == ".." {
+        return Err(format!("Scene filename '{}' has an invalid name", filename));
+    }
+
+    let mut components = Path::new(filename).components();
+    match (components.next(), components.next()) {
+        (Some(Component::Normal(component)), None) if component == OsStr::new(filename) => Ok(()),
+        _ => Err(format!(
+            "Scene filename '{}' must be a single flat filename",
+            filename
+        )),
+    }
+}
+
+fn normalize_scene_filename(name: &str) -> Result<String, String> {
+    let filename = if name.ends_with(SCENE_FILE_EXTENSION) {
+        name.to_string()
+    } else {
+        format!("{name}{SCENE_FILE_EXTENSION}")
+    };
+    validate_scene_filename(&filename)?;
+    Ok(filename)
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Assets {
     #[serde(skip)]
@@ -30,6 +79,10 @@ pub struct Assets {
 
     #[serde(skip)]
     pub modified_assets: HashSet<AssetId>,
+
+    // Only paths from a successful save or load belong to this project.
+    #[serde(skip)]
+    persisted_scene_files: HashMap<PathBuf, AssetId>,
 
     pub meta: HashMap<AssetId, AssetMeta>,
 }
@@ -64,25 +117,63 @@ impl Assets {
         Self {
             loaded_assets: LoadedAssets::new(),
             modified_assets,
+            persisted_scene_files: HashMap::new(),
 
             meta,
         }
     }
 
+    fn has_conflicting_file_asset(
+        &self,
+        filename: &str,
+        excluded_asset_id: Option<AssetId>,
+    ) -> bool {
+        self.meta.values().any(|meta| {
+            meta.kind != AssetKind::Folder
+                && Some(meta.id) != excluded_asset_id
+                && meta.name == filename
+        })
+    }
+
     pub fn rename_asset(&mut self, asset_id: &AssetId, new_name: &str) -> bool {
-        if !self.meta.contains_key(asset_id) {
+        let Some(asset_kind) = self.meta.get(asset_id).map(|meta| meta.kind.clone()) else {
             return false;
+        };
+
+        if asset_kind == AssetKind::Scene {
+            let Ok(normalized_name) = normalize_scene_filename(new_name) else {
+                return false;
+            };
+
+            if self
+                .meta
+                .get(asset_id)
+                .is_some_and(|meta| meta.name == normalized_name)
+            {
+                return true;
+            }
+
+            if self.has_conflicting_file_asset(&normalized_name, Some(*asset_id)) {
+                return false;
+            }
+
+            if let Some(asset_meta) = self.meta.get_mut(asset_id) {
+                asset_meta.name = normalized_name;
+            }
+            self.modified_assets.insert(*asset_id);
+            return true;
         }
 
+        if asset_kind != AssetKind::Folder && new_name.ends_with(SCENE_FILE_EXTENSION) {
+            return false;
+        }
         let asset_meta = self.meta.get_mut(asset_id).unwrap();
         asset_meta.name = new_name.to_string();
 
-        if asset_meta.kind == AssetKind::NodeGraph {
-            self.loaded_assets
-                .loaded_node_graphs
-                .get_mut(asset_id)
-                .unwrap()
-                .name = new_name.to_string();
+        if asset_meta.kind == AssetKind::NodeGraph
+            && let Some(node_graph) = self.loaded_assets.loaded_node_graphs.get_mut(asset_id)
+        {
+            node_graph.name = new_name.to_string();
         }
 
         // @TODO, this approach doesn't rename the files, which can cause problem laters
@@ -90,11 +181,46 @@ impl Assets {
         true
     }
 
+    /// Removes a scene or empty virtual folder. Scene files are removed on save.
+    pub fn delete_asset(&mut self, asset_id: &AssetId) -> Result<(), String> {
+        if *asset_id == ROOT_FOLDER_ASSET_ID || *asset_id == ASSET_FOLDER_ASSET_ID {
+            return Err("Cannot delete protected project folder".to_string());
+        }
+
+        let Some(asset_kind) = self.meta.get(asset_id).map(|meta| meta.kind.clone()) else {
+            return Err(format!(
+                "Cannot delete asset with id {}, because it does not exist",
+                asset_id
+            ));
+        };
+
+        if asset_kind == AssetKind::Folder
+            && self
+                .meta
+                .values()
+                .any(|meta| meta.parent == Some(*asset_id))
+        {
+            return Err(format!(
+                "Cannot delete non-empty folder with id {}",
+                asset_id
+            ));
+        }
+
+        if !matches!(asset_kind, AssetKind::Scene | AssetKind::Folder) {
+            return Err("Only scenes and empty folders can be deleted".to_string());
+        }
+        self.meta.remove(asset_id);
+        self.modified_assets.remove(asset_id);
+        self.loaded_assets.loaded_scenes.remove(asset_id);
+
+        Ok(())
+    }
+
     pub fn create_asset(
         &mut self,
         parent: Option<AssetId>,
         asset_kind: AssetKind,
-        name: &'static str,
+        name: &str,
     ) -> Result<AssetId, String> // @TODO, not sure if the optional name is ever used in this case, but might be usefull in the future, so leaving it for now.
     {
         let asset_id = self.get_asset_id();
@@ -104,6 +230,7 @@ impl Assets {
             AssetKind::Image => todo!(),
             AssetKind::Json => self.create_json(&parent, asset_id, name),
             AssetKind::Folder => self.create_folder(&parent, asset_id, name),
+            AssetKind::Scene => self.create_scene(&parent, asset_id, name),
         };
 
         let meta = asset_creation_result?;
@@ -130,7 +257,7 @@ impl Assets {
         &mut self,
         parent: &Option<AssetId>,
         asset_id: AssetId,
-        name: &'static str,
+        name: &str,
     ) -> Result<AssetMeta, String> {
         self.create_node_graph_with(parent, asset_id, name, NodeGraph::new_sub_graph(name))
     }
@@ -139,7 +266,7 @@ impl Assets {
         &mut self,
         parent: &Option<AssetId>,
         asset_id: AssetId,
-        name: &'static str,
+        name: &str,
         node_graph: NodeGraph,
     ) -> Result<AssetMeta, String> {
         let name_with_affix = String::from(name) + ".graph";
@@ -171,7 +298,7 @@ impl Assets {
         &mut self,
         parent: &Option<AssetId>,
         asset_id: AssetId,
-        name: &'static str,
+        name: &str,
     ) -> Result<AssetMeta, String> {
         let name_with_affix = String::from(name) + ".json";
 
@@ -202,7 +329,7 @@ impl Assets {
         &mut self,
         parent: &Option<AssetId>,
         asset_id: AssetId,
-        name: &'static str,
+        name: &str,
     ) -> Result<AssetMeta, String> {
         if self
             .meta
@@ -223,6 +350,33 @@ impl Assets {
         })
     }
 
+    fn create_scene(
+        &mut self,
+        parent: &Option<AssetId>,
+        asset_id: AssetId,
+        name: &str,
+    ) -> Result<AssetMeta, String> {
+        let filename = normalize_scene_filename(name)?;
+
+        if self.has_conflicting_file_asset(&filename, None) {
+            return Err(format!(
+                "Cannot create scene with name ({}), because an asset with filename ({}) already exists",
+                name, filename
+            ));
+        }
+
+        self.loaded_assets
+            .loaded_scenes
+            .insert(asset_id, Scene::new());
+
+        Ok(AssetMeta {
+            id: asset_id,
+            name: filename,
+            parent: *parent,
+            kind: AssetKind::Scene,
+        })
+    }
+
     pub fn get_node_graph(&self, id: &AssetId) -> Option<&NodeGraph> // @TODO, this idea needs a second look
     {
         self.loaded_assets.loaded_node_graphs.get(id)
@@ -233,38 +387,92 @@ impl Assets {
         self.loaded_assets.loaded_node_graphs.get_mut(id)
     }
 
+    pub fn get_scene(&self, id: &AssetId) -> Option<&Scene> {
+        self.loaded_assets.loaded_scenes.get(id)
+    }
+
+    /// Marks the scene for saving when a mutable borrow succeeds.
+    pub fn get_scene_mut(&mut self, id: &AssetId) -> Option<&mut Scene> {
+        let scene = self.loaded_assets.loaded_scenes.get_mut(id)?;
+        self.modified_assets.insert(*id);
+        Some(scene)
+    }
+
     fn get_asset_id(&self) -> AssetId {
         self.meta.keys().max().unwrap_or(&0) + 1
     }
 
+    /// Saves content edits in place. Scene additions, renames and deletions in a
+    /// saved project require Project::save so project.json stays in sync.
     pub fn save_assets(&mut self, project_location: &Path) -> Result<(), String> {
-        let location = project_location.join("assets");
+        if project_location
+            .join("project.json")
+            .try_exists()
+            .map_err(|error| error.to_string())?
+        {
+            let scenes = self
+                .meta
+                .values()
+                .filter(|meta| meta.kind == AssetKind::Scene);
+            if scenes.count() != self.persisted_scene_files.len()
+                || self.persisted_scene_files.iter().any(|(path, id)| {
+                    self.meta.get(id).is_none_or(|meta| {
+                        meta.kind != AssetKind::Scene
+                            || path.file_name() != Some(OsStr::new(&meta.name))
+                    })
+                })
+            {
+                return Err("Use Project::save to update scene metadata and files together".into());
+            }
+        }
+        self.save_with_config(project_location, false, || Ok(()))
+    }
 
-        let create_asset_directory_result = std::fs::create_dir(&location);
-
-        match create_asset_directory_result {
-            Ok(_) => {}
-            Err(error) => match error.kind() {
-                std::io::ErrorKind::AlreadyExists => {}
-                _ => return Err(error.kind().to_string()),
-            },
+    pub(crate) fn save_with_config(
+        &mut self,
+        project_location: &Path,
+        is_new_location: bool,
+        save_config: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
+        let directory = project_location
+            .canonicalize()
+            .map_err(|error| error.to_string())?
+            .join("assets");
+        if !is_new_location
+            && self
+                .persisted_scene_files
+                .keys()
+                .any(|path| path.parent() != Some(&directory))
+        {
+            return Err("Scene files belong to a different project directory".into());
+        }
+        match fs::create_dir(&directory) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                if !directory
+                    .symlink_metadata()
+                    .map_err(|error| error.to_string())?
+                    .is_dir()
+                {
+                    return Err(format!("Invalid assets directory: {}", directory.display()));
+                }
+            }
+            Err(error) => return Err(format!("Cannot create assets directory: {error}")),
         }
 
-        for asset_id in &self.modified_assets {
-            let save_asset_result = self.save_asset(asset_id, &location);
-
-            if save_asset_result.is_err()
-            // @TODO, in the future this should probably get changed, so even if it fails to save one asset, it can still save the rest
-            {
-                return Err(format!(
-                    "Failed to save asset: {}",
-                    save_asset_result.err().unwrap()
-                ));
+        let scenes = SceneSave::prepare(self, &directory, is_new_location)?;
+        if is_new_location {
+            for id in self.meta.keys() {
+                self.save_asset(id, &directory)?;
+            }
+        } else {
+            for id in &self.modified_assets {
+                self.save_asset(id, &directory)?;
             }
         }
 
+        self.persisted_scene_files = scenes.write(&directory, save_config)?;
         self.modified_assets.clear();
-
         Ok(())
     }
 
@@ -344,7 +552,8 @@ impl Assets {
                     ));
                 }
             }
-            AssetKind::Json => todo!(),
+            AssetKind::Json => return Err("Saving JSON assets is not implemented".into()),
+            AssetKind::Scene => {} // Staged together by SceneSave.
         }
 
         Ok(())
@@ -358,42 +567,86 @@ impl Assets {
             ));
         }
 
-        let file_name = path.file_name().unwrap().to_string_lossy().to_string(); // I believe this is safe, due to the exists check above
+        let Some(file_name) = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+        else {
+            return Err(format!(
+                "Cannot import asset with path {}, because it has no filename",
+                path.to_string_lossy()
+            ));
+        };
 
-        let mut asset_kind = None;
-        if file_name.contains(".graph") {
-            asset_kind = Some(AssetKind::NodeGraph);
-        }
+        let asset_kind = if file_name.ends_with(SCENE_FILE_EXTENSION) {
+            if self.has_conflicting_file_asset(&file_name, None) {
+                return Err(format!(
+                    "Cannot import scene '{}', because an asset with that filename already exists",
+                    file_name
+                ));
+            }
+            Some(AssetKind::Scene)
+        } else if file_name.contains(".png") {
+            Some(AssetKind::Image)
+        } else if file_name.contains(".graph") {
+            Some(AssetKind::NodeGraph)
+        } else {
+            None
+        };
 
-        if file_name.contains(".png") {
-            asset_kind = Some(AssetKind::Image);
-        }
-
-        if asset_kind.is_none() {
+        let Some(asset_kind) = asset_kind else {
             return Err(format!(
                 "Cannot import asset with path {}, because it is not compatible",
                 path.to_string_lossy()
             ));
-        }
+        };
 
         let new_asset_id = self.get_asset_id();
+        self.load_asset(&new_asset_id, path)?;
+
         self.meta.insert(
             new_asset_id,
             AssetMeta {
                 id: new_asset_id,
                 name: file_name,
                 parent: Some(ASSET_FOLDER_ASSET_ID),
-                kind: asset_kind.unwrap(),
+                kind: asset_kind,
             },
         );
-
-        let loaded_asset_result = self.load_asset(&new_asset_id, path);
-
-        loaded_asset_result?;
-
         self.modified_assets.insert(new_asset_id);
 
         Ok(new_asset_id)
+    }
+
+    fn load_scene_asset(
+        &mut self,
+        asset_id: &AssetId,
+        asset_location: &Path,
+    ) -> Result<(), String> {
+        if !asset_location.is_file() {
+            return Err(format!(
+                "Cannot load scene at path {}, because it is not a file",
+                asset_location.to_string_lossy()
+            ));
+        }
+
+        let scene_json = std::fs::read_to_string(asset_location).map_err(|error| {
+            format!(
+                "Cannot read scene at path ({}), because: ({})",
+                asset_location.to_string_lossy(),
+                error
+            )
+        })?;
+
+        let scene = Scene::from_json(&scene_json).map_err(|error| {
+            format!(
+                "Cannot load scene at path ({}), because: ({})",
+                asset_location.to_string_lossy(),
+                error
+            )
+        })?;
+
+        self.loaded_assets.loaded_scenes.insert(*asset_id, scene);
+        Ok(())
     }
 
     pub fn load_asset(
@@ -408,11 +661,20 @@ impl Assets {
             ));
         }
 
-        let file_name = asset_location
+        let Some(file_name) = asset_location
             .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .to_string(); // I believe this is safe, due to the exists check above
+            .map(|name| name.to_string_lossy().into_owned())
+        else {
+            return Err(format!(
+                "Cannot load asset at path {}, because it has no filename",
+                asset_location.to_string_lossy()
+            ));
+        };
+
+        if file_name.ends_with(SCENE_FILE_EXTENSION) {
+            validate_scene_filename(&file_name)?;
+            return self.load_scene_asset(asset_id, asset_location);
+        }
 
         if file_name.contains(".graph") {
             let node_graph_file = std::fs::read_to_string(asset_location);
@@ -467,21 +729,32 @@ impl Assets {
     }
 
     pub fn load_all_assets(&mut self, project_location: &Path) -> Result<(), String> {
-        let asset_directory_location = project_location.join("assets");
-        let asset_metas = self.meta.clone();
-
-        for (_, meta) in asset_metas {
-            // Special case currenly, might change in the future
+        let directory = project_location
+            .canonicalize()
+            .map_err(|error| error.to_string())?
+            .join("assets");
+        let mut persisted_scene_files = HashMap::new();
+        for (id, meta) in self.meta.clone() {
             if meta.kind == AssetKind::Folder {
                 continue;
             }
 
-            let asset_location = asset_directory_location.join(meta.name.clone());
-            let load_asset_result = self.load_asset(&meta.id, &asset_location);
-
-            load_asset_result?
+            if meta.id != id
+                || (meta.kind == AssetKind::Scene) != meta.name.ends_with(SCENE_FILE_EXTENSION)
+            {
+                return Err(format!("Inconsistent asset metadata for '{}'", meta.name));
+            }
+            let path = directory.join(&meta.name);
+            if meta.kind == AssetKind::Scene {
+                validate_scene_filename(&meta.name)?;
+                if persisted_scene_files.insert(path.clone(), id).is_some() {
+                    return Err(format!("Duplicate scene filename '{}'", meta.name));
+                }
+            }
+            self.load_asset(&id, &path)?;
         }
 
+        self.persisted_scene_files = persisted_scene_files;
         Ok(())
     }
 
@@ -500,6 +773,14 @@ impl Assets {
     pub fn get_asset_relative_path(&self, asset_id: &AssetId) -> Result<PathBuf, &'static str> {
         if *asset_id == ROOT_FOLDER_ASSET_ID {
             return Ok(PathBuf::new());
+        }
+
+        // Scene folders are virtual. On disk, all scene files live directly under assets/.
+        if let Some(meta) = self.meta.get(asset_id)
+            && meta.kind == AssetKind::Scene
+        {
+            validate_scene_filename(&meta.name).map_err(|_| "Invalid scene filename")?;
+            return Ok(Path::new("assets").join(&meta.name));
         }
 
         let mut asset_relative_path = PathBuf::new();

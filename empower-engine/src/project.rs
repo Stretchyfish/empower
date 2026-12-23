@@ -51,54 +51,43 @@ impl Project {
 
     pub fn save(&mut self, location: Option<PathBuf>) -> Result<PathBuf, String> // @TODO, find a way to make the modified assets optional
     {
-        match &mut self.state {
+        let (target_location, is_new_location) = match &self.state {
             ProjectState::Temporary => {
-                if location.is_none() {
+                let Some(parent_location) = location.as_ref() else {
                     return Err("cannot save temporary project without a path.".to_string());
-                }
-
-                let location = location.as_ref().unwrap();
-
-                let create_project_directory_result = self.create_project_directory(location);
-
-                if create_project_directory_result.is_err() {
-                    return Err(create_project_directory_result.err().unwrap());
-                }
-
-                self.state = ProjectState::Saved(create_project_directory_result.ok().unwrap());
+                };
+                (self.resolve_new_project_directory(parent_location)?, true)
             }
-            ProjectState::Saved(path_buf) => {
-                if let Some(location) = location.as_ref()
-                    && path_buf != location
-                {
-                    let create_project_directory_result = self.create_project_directory(location);
-
-                    if create_project_directory_result.is_err() {
-                        return Err(create_project_directory_result.err().unwrap());
-                    }
-
-                    self.state = ProjectState::Saved(create_project_directory_result.ok().unwrap());
+            ProjectState::Saved(saved_location) => match location.as_ref() {
+                Some(parent_location) if parent_location != saved_location => {
+                    (self.resolve_new_project_directory(parent_location)?, true)
                 }
-            }
-        }
-
-        let location = match &self.state {
-            ProjectState::Saved(path_buf) => path_buf,
-            _ => panic!("Saving project tried to get location from temporary state"), // This is not possible to reach
+                _ => (saved_location.clone(), false),
+            },
         };
 
-        let save_config_result = self.save_project_config_file(location);
+        if is_new_location {
+            fs::create_dir(&target_location)
+                .map_err(|error| format!("Cannot create project directory: {error}"))?;
+        }
 
-        save_config_result?;
+        let previous_state = std::mem::replace(
+            &mut self.state,
+            ProjectState::Saved(target_location.clone()),
+        );
+        let result = self.save_at(&target_location, is_new_location);
+        if let Err(error) = result {
+            self.state = previous_state;
+            if is_new_location && let Err(cleanup) = fs::remove_dir_all(&target_location) {
+                return Err(format!("{error}. Cannot clean up new project: {cleanup}"));
+            }
+            return Err(error);
+        }
 
-        // @TODO, The seperation is here a bit unclear, as the asset_meta now is saved by the project, so think of a better way
-
-        let _ = self.assets.save_assets(location);
-
-        Ok(location.clone())
+        Ok(target_location)
     }
 
-    fn create_project_directory(&self, location: &Path) -> Result<PathBuf, String> {
+    fn resolve_new_project_directory(&self, location: &Path) -> Result<PathBuf, String> {
         if !location.is_dir() {
             return Err(format!(
                 "cannot save temporary project at path ({}), because its not a directory.",
@@ -107,71 +96,40 @@ impl Project {
         }
 
         let project_location = location.join(&self.name);
-
-        let create_project_directory_result = fs::create_dir(&project_location);
-
-        if create_project_directory_result.is_err() {
+        if fs::symlink_metadata(&project_location).is_ok() {
             return Err(format!(
-                "Cannot create project directory: {}",
-                create_project_directory_result.err().unwrap()
+                "Cannot create project directory: path ({}) already exists",
+                project_location.to_string_lossy()
             ));
         }
 
         Ok(project_location)
     }
 
-    fn save_project_config_file(&self, location: &Path) -> Result<(), String> {
-        let project_config_location = location.join("project.json");
+    fn save_at(&mut self, location: &Path, is_new_location: bool) -> Result<(), String> {
+        let config = serde_json::to_string_pretty(self)
+            .map_err(|error| format!("Cannot serialize project configuration: {error}"))?;
+        let path = location.join("project.json");
 
-        let project_string_json = serde_json::to_string_pretty(&self).unwrap();
+        self.assets.save_with_config(location, is_new_location, || {
+            use std::io::Write;
 
-        {
-            let project_file_json = std::fs::read_to_string(&project_config_location);
-
-            match project_file_json {
-                Ok(json) => {
-                    // Check if we even need to save anything
-
-                    if json == project_string_json {
-                        return Ok(()); // No need to save anything if they already are the same
-                    }
-                }
-                Err(error) => {
-                    let error_kind = error.kind();
-                    match error_kind {
-                        std::io::ErrorKind::NotFound => {
-                            let created_project_json_file_results =
-                                std::fs::File::create(&project_config_location);
-
-                            if created_project_json_file_results.is_err() {
-                                return Err(format!(
-                                    "Cannot save project configuration due to error: {}",
-                                    created_project_json_file_results.err().unwrap()
-                                ));
-                            }
-                        }
-                        _ => {
-                            return Err(format!(
-                                "Cannot save project configuration due to error: {}",
-                                error_kind
-                            ));
-                        }
-                    }
-                }
+            match fs::read_to_string(&path) {
+                Ok(previous) if previous == config => return Ok(()),
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(format!("Cannot read project configuration: {error}")),
             }
-        }
 
-        let write_project_config_result =
-            std::fs::write(project_config_location, project_string_json);
-
-        if write_project_config_result.is_err() {
-            return Err(format!(
-                "Cannot save project configuration due to error: {}",
-                write_project_config_result.err().unwrap().kind()
-            ));
-        }
-
-        Ok(())
+            // Replace the manifest only after the entire new file has been written.
+            let mut file = tempfile::NamedTempFile::new_in(location)
+                .map_err(|error| format!("Cannot create project configuration: {error}"))?;
+            file.write_all(config.as_bytes())
+                .map_err(|error| format!("Cannot write project configuration: {error}"))?;
+            file.persist(path)
+                .map_err(|error| format!("Cannot replace project configuration: {error}"))?;
+            Ok(())
+        })
     }
 
     pub fn load(project_location: &Path) -> Result<Self, String> {
@@ -194,8 +152,14 @@ impl Project {
             ));
         }
 
-        let mut project: Project =
-            serde_json::from_str(&project_config_read_result.unwrap()).unwrap();
+        let mut project: Project = serde_json::from_str(&project_config_read_result.unwrap())
+            .map_err(|error| {
+                format!(
+                    "Cannot load project at path: {}, project config file is invalid JSON because: {}",
+                    project_config_location.to_string_lossy(),
+                    error
+                )
+            })?;
 
         let loaded_all_asset_result = project.assets.load_all_assets(project_location);
 

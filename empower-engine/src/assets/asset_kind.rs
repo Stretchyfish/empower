@@ -1,11 +1,12 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AssetKind {
     Folder,
     NodeGraph,
     Image, // @TODO, this should probably be named Png, to seperate saving behavior between different image file types
     Json,
+    Scene,
 }
 
 impl std::fmt::Display for AssetKind {
@@ -15,6 +16,7 @@ impl std::fmt::Display for AssetKind {
             AssetKind::NodeGraph => "node_graph",
             AssetKind::Image => "image",
             AssetKind::Json => "json",
+            AssetKind::Scene => "scene",
         };
         f.write_str(label)
     }
